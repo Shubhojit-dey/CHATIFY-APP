@@ -10,9 +10,22 @@ import { sendWelcomeEmail } from "../emails/emailHandler.js";
 import cloudinary from "../lib/cloudinary.js";
 import { getReceiverSocketId, io } from "../lib/socket.js";
 
-const getClientUrl = () => process.env.CLIENT_URL || "http://localhost:5173";
+const isProd = () => process.env.NODE_ENV !== "development";
+
+const getClientUrl = () =>
+  process.env.CLIENT_URL || process.env.RENDER_EXTERNAL_URL || "http://localhost:5173";
+
 const getBackendUrl = () =>
-  process.env.BACKEND_URL || `http://localhost:${process.env.PORT || 3000}`;
+  process.env.BACKEND_URL ||
+  process.env.RENDER_EXTERNAL_URL ||
+  `http://localhost:${process.env.PORT || 3000}`;
+
+const getCookieOptions = (maxAge) => ({
+  httpOnly: true,
+  secure: isProd(),
+  sameSite: "lax",
+  ...(maxAge !== undefined ? { maxAge } : {}),
+});
 
 const formatUserResponse = (user) => ({
   _id: user._id,
@@ -198,10 +211,7 @@ export const login = async (req, res) => {
 };
 
 export const logout = (req, res) => {
-  res.cookie("token", "", {
-    httpOnly: true,
-    expires: new Date(0),
-  });
+  res.clearCookie("token", getCookieOptions());
 
   res.status(200).json({
     message: "Logged out successfully",
@@ -233,11 +243,7 @@ export const googleAuth = (req, res) => {
   }
 
   const state = crypto.randomBytes(24).toString("hex");
-  res.cookie("oauth_state", state, {
-    httpOnly: true,
-    sameSite: "lax",
-    maxAge: 10 * 60 * 1000,
-  });
+  res.cookie("oauth_state", state, getCookieOptions(10 * 60 * 1000));
 
   const redirectUri = `${getBackendUrl()}/api/auth/google/callback`;
   const params = new URLSearchParams({
@@ -258,7 +264,7 @@ export const googleCallback = async (req, res) => {
   const { code, state, error } = req.query;
   const savedState = req.cookies?.oauth_state;
 
-  res.clearCookie("oauth_state");
+  res.clearCookie("oauth_state", getCookieOptions());
 
   if (error || !code || !state || state !== savedState) {
     return res.redirect(
@@ -325,11 +331,7 @@ export const facebookAuth = (req, res) => {
   }
 
   const state = crypto.randomBytes(24).toString("hex");
-  res.cookie("oauth_state", state, {
-    httpOnly: true,
-    sameSite: "lax",
-    maxAge: 10 * 60 * 1000,
-  });
+  res.cookie("oauth_state", state, getCookieOptions(10 * 60 * 1000));
 
   const redirectUri = `${getBackendUrl()}/api/auth/facebook/callback`;
   const params = new URLSearchParams({
@@ -348,7 +350,7 @@ export const facebookCallback = async (req, res) => {
   const { code, state, error } = req.query;
   const savedState = req.cookies?.oauth_state;
 
-  res.clearCookie("oauth_state");
+  res.clearCookie("oauth_state", getCookieOptions());
 
   if (error || !code || !state || state !== savedState) {
     return res.redirect(
@@ -566,7 +568,6 @@ export const deleteAccount = async (req, res) => {
       }
     }
 
-    // 1. Gather all Cloudinary assets belonging to this user
     const cloudinaryTasks = [];
 
     const avatarPublicId = extractCloudinaryPublicId(user.profilePicture);
@@ -615,7 +616,6 @@ export const deleteAccount = async (req, res) => {
       await Promise.allSettled(cloudinaryTasks);
     }
 
-    // 2. Clean up groups the user belongs to
     const userGroups = await Group.find({ members: userID });
     for (const group of userGroups) {
       const remaining = group.members.filter((id) => id.toString() !== userIdStr);
@@ -677,7 +677,6 @@ export const deleteAccount = async (req, res) => {
       }
     }
 
-    // 3. Clean up all MongoDB collections referencing this user
     if (deletedMessageIds.length > 0) {
       await Message.updateMany(
         { replyTo: { $in: deletedMessageIds } },
@@ -713,10 +712,8 @@ export const deleteAccount = async (req, res) => {
       ),
     ]);
 
-    // 4. Delete the user document itself
     await User.findByIdAndDelete(userID);
 
-    // 5. Sweep any orphaned direct messages or requests
     const remainingUserIds = await User.distinct("_id");
     const orphanedMessages = await Message.find({
       groupId: null,
@@ -772,7 +769,6 @@ export const deleteAccount = async (req, res) => {
       ],
     });
 
-    // 6. Notify all connected clients and disconnect the deleted user's socket
     io.emit("userAccountDeleted", { userId: userIdStr });
 
     const userSocketId = getReceiverSocketId(userIdStr);
@@ -783,10 +779,7 @@ export const deleteAccount = async (req, res) => {
       }
     }
 
-    res.cookie("token", "", {
-      httpOnly: true,
-      expires: new Date(0),
-    });
+    res.clearCookie("token", getCookieOptions());
 
     return res.status(200).json({
       message: "Account and all associated data deleted permanently",
