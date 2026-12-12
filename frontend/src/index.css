@@ -1,0 +1,30 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@property --border-angle {
+  inherits: false;
+  initial-value: 0deg;
+  syntax: "<angle>";
+}
+
+@keyframes border-spin {
+  to {
+    --border-angle: 360deg;
+  }
+}
+
+.animated-border {
+  background:
+    linear-gradient(45deg, #0f172a, #1e293b 50%, #0f172a) padding-box,
+    conic-gradient(
+      from var(--border-angle),
+      rgba(71, 85, 105, 0.45) 80%,
+      #06b6d4 86%,
+      #67e8f9 90%,
+      #06b6d4 94%,
+      rgba(71, 85, 105, 0.45)
+    ) border-box;
+  border: 1.5px solid transparent;
+  animation: border-spin 4s linear infinite;
+}

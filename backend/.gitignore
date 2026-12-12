@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+backend/node_modules/
+frontend/node_modules/
+
+# Secret environment variables (never push to GitHub)
+.env
+.env.*
+backend/.env
+frontend/.env
+!.env.example
+
+# Production builds
+dist/
+build/
+frontend/dist/
+
+# Logs and OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
