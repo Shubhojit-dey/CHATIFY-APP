@@ -32,7 +32,7 @@ const formatUserResponse = (user) => ({
   username: user.username,
   email: user.email,
   profilePicture: user.profilePicture,
-  hasPassword: Boolean(user.password),
+  hasPassword: Boolean(user.password || user.hasPassword),
 });
 
 const extractCloudinaryPublicId = (url) => {
@@ -220,11 +220,10 @@ export const logout = (req, res) => {
 
 export const checkAuth = async (req, res) => {
   try {
-    const user = await User.findById(req.user._id);
-    if (!user) {
+    if (!req.user) {
       return res.status(404).json({ message: "User not found" });
     }
-    res.status(200).json({ user: formatUserResponse(user) });
+    res.status(200).json({ user: formatUserResponse(req.user) });
   } catch (error) {
     console.error("Error in checkAuth:", error);
     res.status(500).json({ message: "Internal server error" });
@@ -420,11 +419,11 @@ export const updateProfile = async (req, res) => {
     }
 
     const userID = req.user._id;
-    const existingUser = await User.findById(userID).select("profilePicture");
+    const existingProfilePicture = req.user.profilePicture;
 
     const uploadResponse = await cloudinary.uploader.upload(profilePicture);
 
-    const oldPublicId = extractCloudinaryPublicId(existingUser?.profilePicture);
+    const oldPublicId = extractCloudinaryPublicId(existingProfilePicture);
     if (oldPublicId) {
       await cloudinary.uploader
         .destroy(oldPublicId, { resource_type: "image", invalidate: true })
@@ -486,7 +485,7 @@ export const updateUserDetails = async (req, res) => {
     const emailTaken = await User.findOne({
       email: cleanEmail,
       _id: { $ne: userID },
-    });
+    }).lean();
 
     if (emailTaken) {
       return res.status(400).json({

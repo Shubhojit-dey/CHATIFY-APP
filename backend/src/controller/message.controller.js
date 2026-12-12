@@ -6,7 +6,7 @@ import { getReceiverSocketId, io } from "../lib/socket.js";
 
 const verifyMessageParticipant = async (message, userIdStr) => {
   if (message.groupId) {
-    const group = await Group.findById(message.groupId).select("members");
+    const group = await Group.findById(message.groupId).select("members").lean();
     if (!group) return false;
     return group.members.some((id) => id.toString() === userIdStr);
   }
@@ -25,7 +25,9 @@ export const getAllContacts = async (req, res) => {
 
     const contacts = await User.find({
       _id: { $ne: loggedInUserId },
-    }).select("-password");
+    })
+      .select("-password")
+      .lean();
 
     return res.status(200).json({
       contacts,
@@ -46,22 +48,23 @@ export const getMessagesByUserId = async (req, res) => {
     const myId = req.user._id;
     const { id: userToChatId } = req.params;
 
-    const messages = await Message.find({
-      groupId: null,
-      $or: [
-        { senderId: myId, receiverId: userToChatId },
-        { senderId: userToChatId, receiverId: myId },
-      ],
-      deletedFor: { $ne: myId },
-    })
-      .populate("replyTo", "text image audio senderId isDeletedForEveryone")
-      .sort({ createdAt: 1 });
-
-    // Mark unread messages from this sender as read
-    const unreadUpdate = await Message.updateMany(
-      { groupId: null, senderId: userToChatId, receiverId: myId, isRead: false },
-      { $set: { isRead: true } }
-    );
+    const [messages, unreadUpdate] = await Promise.all([
+      Message.find({
+        groupId: null,
+        $or: [
+          { senderId: myId, receiverId: userToChatId },
+          { senderId: userToChatId, receiverId: myId },
+        ],
+        deletedFor: { $ne: myId },
+      })
+        .populate("replyTo", "text image audio senderId isDeletedForEveryone")
+        .sort({ createdAt: 1 })
+        .lean(),
+      Message.updateMany(
+        { groupId: null, senderId: userToChatId, receiverId: myId, isRead: false },
+        { $set: { isRead: true } }
+      ),
+    ]);
 
     if (unreadUpdate.modifiedCount > 0) {
       const senderSocketId = getReceiverSocketId(userToChatId);
@@ -88,7 +91,8 @@ export const sendMessage = async (req, res) => {
   try {
     const { id: userToChatId } = req.params;
     const { text, image, audio, audioDuration, replyTo } = req.body;
-    const myId = req.user._id;
+    const sender = req.user;
+    const myId = sender._id;
 
     if ((typeof text !== "string" || !text.trim()) && !image && !audio) {
       return res.status(400).json({
@@ -102,10 +106,28 @@ export const sendMessage = async (req, res) => {
       });
     }
 
-    const [sender, recipient] = await Promise.all([
-      User.findById(myId),
-      User.findById(userToChatId),
-    ]);
+    // Enforce accepted conversation request check using already-loaded req.user
+    const isFriend = (sender.friends || []).some(
+      (id) => id.toString() === userToChatId
+    );
+    if (!isFriend) {
+      return res.status(403).json({
+        error: "Send a conversation request and wait for acceptance before messaging",
+      });
+    }
+
+    const isBlockedBySender = (sender.blockedUsers || []).some(
+      (id) => id.toString() === userToChatId
+    );
+    if (isBlockedBySender) {
+      return res.status(403).json({
+        error: "Cannot send messages while this conversation is blocked",
+      });
+    }
+
+    const recipient = await User.findById(userToChatId)
+      .select("blockedUsers")
+      .lean();
 
     if (!recipient) {
       return res.status(404).json({
@@ -113,25 +135,12 @@ export const sendMessage = async (req, res) => {
       });
     }
 
-    // Enforce block check
-    const isBlockedBySender = sender.blockedUsers.some(
-      (id) => id.toString() === userToChatId
-    );
-    const isBlockedByRecipient = recipient.blockedUsers.some(
+    const isBlockedByRecipient = (recipient.blockedUsers || []).some(
       (id) => id.toString() === myId.toString()
     );
-
-    if (isBlockedBySender || isBlockedByRecipient) {
+    if (isBlockedByRecipient) {
       return res.status(403).json({
         error: "Cannot send messages while this conversation is blocked",
-      });
-    }
-
-    // Enforce accepted conversation request check
-    const isFriend = sender.friends.some((id) => id.toString() === userToChatId);
-    if (!isFriend) {
-      return res.status(403).json({
-        error: "Send a conversation request and wait for acceptance before messaging",
       });
     }
 
@@ -160,18 +169,20 @@ export const sendMessage = async (req, res) => {
       replyTo: replyTo || null,
     });
 
-    const populatedMessage = await Message.findById(newMessage._id).populate(
-      "replyTo",
-      "text image audio senderId isDeletedForEveryone"
-    );
+    if (replyTo) {
+      await newMessage.populate(
+        "replyTo",
+        "text image audio senderId isDeletedForEveryone"
+      );
+    }
 
     const receiverSocketId = getReceiverSocketId(userToChatId);
     if (receiverSocketId) {
-      io.to(receiverSocketId).emit("newMessage", populatedMessage);
+      io.to(receiverSocketId).emit("newMessage", newMessage);
     }
 
     return res.status(201).json({
-      message: populatedMessage,
+      message: newMessage,
     });
   } catch (error) {
     console.error("Error sending message:", error);
@@ -476,25 +487,68 @@ export const deleteMessage = async (req, res) => {
 export const getChatPartners = async (req, res) => {
   try {
     const loggedInUserId = req.user._id;
-    const currentUserIdStr = loggedInUserId.toString();
 
-    const [currentUser, messages] = await Promise.all([
-      User.findById(loggedInUserId).select("friends"),
-      Message.find({
-        groupId: null,
-        $or: [{ senderId: loggedInUserId }, { receiverId: loggedInUserId }],
-        deletedFor: { $ne: loggedInUserId },
-      }).sort({ createdAt: -1 }),
+    const [lastMessagesAgg, unreadCountsAgg] = await Promise.all([
+      Message.aggregate([
+        {
+          $match: {
+            groupId: null,
+            $or: [{ senderId: loggedInUserId }, { receiverId: loggedInUserId }],
+            deletedFor: { $ne: loggedInUserId },
+          },
+        },
+        { $sort: { createdAt: -1 } },
+        {
+          $group: {
+            _id: {
+              $cond: [
+                { $eq: ["$senderId", loggedInUserId] },
+                "$receiverId",
+                "$senderId",
+              ],
+            },
+            lastMessage: {
+              $first: {
+                _id: "$_id",
+                text: "$text",
+                image: "$image",
+                audio: "$audio",
+                senderId: "$senderId",
+                createdAt: "$createdAt",
+                isRead: "$isRead",
+                isDeletedForEveryone: "$isDeletedForEveryone",
+              },
+            },
+          },
+        },
+      ]),
+      Message.aggregate([
+        {
+          $match: {
+            groupId: null,
+            receiverId: loggedInUserId,
+            isRead: false,
+            deletedFor: { $ne: loggedInUserId },
+          },
+        },
+        {
+          $group: {
+            _id: "$senderId",
+            count: { $sum: 1 },
+          },
+        },
+      ]),
     ]);
 
-    const messagePartnerIds = messages.map((msg) => {
-      const senderId = msg.senderId.toString();
-      const receiverId = msg.receiverId.toString();
-      return senderId === currentUserIdStr ? receiverId : senderId;
-    });
+    const lastMessageMap = new Map(
+      lastMessagesAgg.map((item) => [item._id.toString(), item.lastMessage])
+    );
+    const unreadCountMap = new Map(
+      unreadCountsAgg.map((item) => [item._id.toString(), item.count])
+    );
 
-    const friendIds = (currentUser?.friends || []).map((id) => id.toString());
-
+    const messagePartnerIds = lastMessagesAgg.map((item) => item._id.toString());
+    const friendIds = (req.user?.friends || []).map((id) => id.toString());
     const uniquePartnerIds = [...new Set([...friendIds, ...messagePartnerIds])];
 
     if (uniquePartnerIds.length === 0) {
@@ -505,44 +559,26 @@ export const getChatPartners = async (req, res) => {
 
     const chatPartners = await User.find({
       _id: { $in: uniquePartnerIds },
-    }).select("-password");
+    })
+      .select("-password")
+      .lean();
 
-    const enrichedPartners = await Promise.all(
-      chatPartners.map(async (partner) => {
-        const partnerIdStr = partner._id.toString();
+    const enrichedPartners = chatPartners.map((partner) => {
+      const partnerIdStr = partner._id.toString();
+      const rawLast = lastMessageMap.get(partnerIdStr) || null;
 
-        const lastMessage = messages.find(
-          (msg) =>
-            msg.senderId.toString() === partnerIdStr ||
-            msg.receiverId.toString() === partnerIdStr
-        );
-
-        const unreadCount = await Message.countDocuments({
-          groupId: null,
-          senderId: partner._id,
-          receiverId: loggedInUserId,
-          isRead: false,
-          deletedFor: { $ne: loggedInUserId },
-        });
-
-        return {
-          ...partner.toObject(),
-          lastMessage: lastMessage
-            ? {
-                _id: lastMessage._id,
-                text: lastMessage.text,
-                image: lastMessage.image,
-                audio: lastMessage.audio,
-                senderId: lastMessage.senderId,
-                createdAt: lastMessage.createdAt,
-                isRead: Boolean(lastMessage.isRead),
-                isDeletedForEveryone: Boolean(lastMessage.isDeletedForEveryone),
-              }
-            : null,
-          unreadCount,
-        };
-      })
-    );
+      return {
+        ...partner,
+        lastMessage: rawLast
+          ? {
+              ...rawLast,
+              isRead: Boolean(rawLast.isRead),
+              isDeletedForEveryone: Boolean(rawLast.isDeletedForEveryone),
+            }
+          : null,
+        unreadCount: unreadCountMap.get(partnerIdStr) || 0,
+      };
+    });
 
     enrichedPartners.sort((a, b) => {
       const timeA = a.lastMessage ? new Date(a.lastMessage.createdAt).getTime() : 0;
