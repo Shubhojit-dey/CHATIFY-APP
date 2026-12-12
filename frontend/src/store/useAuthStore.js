@@ -105,7 +105,7 @@ export const useAuthStore = create((set, get) => ({
     }
   },
 
- deleteAccount: async ({ password, email }) => {
+  deleteAccount: async ({ password, email }) => {
     set({ isDeletingAccount: true });
     try {
       await axiosInstance.delete("/auth/delete-account", {
@@ -130,6 +130,7 @@ export const useAuthStore = create((set, get) => ({
 
     const newSocket = io(BASE_URL, {
       withCredentials: true,
+      transports: ["websocket"],
     });
 
     newSocket.connect();
