@@ -3,6 +3,10 @@ import {
   signup,
   login,
   logout,
+  googleAuth,
+  googleCallback,
+  facebookAuth,
+  facebookCallback,
   updateProfile,
   updateUserDetails,
   deleteAccount,
@@ -18,6 +22,12 @@ router.use(arcjetProtection);
 router.post("/signup", signup);
 router.post("/login", login);
 router.post("/logout", logout);
+
+// Social OAuth routes
+router.get("/google", googleAuth);
+router.get("/google/callback", googleCallback);
+router.get("/facebook", facebookAuth);
+router.get("/facebook/callback", facebookCallback);
 
 router.put("/update-profile", protectRoute, updateProfile);
 router.put("/update-details", protectRoute, updateUserDetails);

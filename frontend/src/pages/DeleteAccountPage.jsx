@@ -9,6 +9,7 @@ import {
   EyeOffIcon,
   LoaderIcon,
   LockIcon,
+  MailIcon,
   Trash2Icon,
   UserXIcon,
 } from "lucide-react";
@@ -21,17 +22,27 @@ function DeleteAccountPage() {
   const { resetChatState } = useChatStore();
   const navigate = useNavigate();
 
+  const hasPassword = authUser?.hasPassword !== false;
+
   const [password, setPassword] = useState("");
+  const [confirmEmail, setConfirmEmail] = useState("");
   const [confirmText, setConfirmText] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
-  const isConfirmed = confirmText.trim() === "DELETE" && password.length > 0;
+  const isIdentityConfirmed = hasPassword
+    ? password.length > 0
+    : confirmEmail.trim().toLowerCase() === (authUser?.email || "").toLowerCase();
+
+  const isConfirmed = confirmText.trim() === "DELETE" && isIdentityConfirmed;
 
   const handleDelete = async (e) => {
     e.preventDefault();
     if (!isConfirmed) return;
 
-    const success = await deleteAccount(password);
+    const success = await deleteAccount({
+      password: hasPassword ? password : undefined,
+      email: !hasPassword ? confirmEmail : undefined,
+    });
     if (success) {
       resetChatState();
       navigate("/login");
@@ -108,33 +119,52 @@ function DeleteAccountPage() {
 
         {/* CONFIRMATION FORM */}
         <form onSubmit={handleDelete} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">
-              Enter your current password to verify
-            </label>
-            <div className="relative flex items-center">
-              <LockIcon className="size-4 text-slate-400 absolute left-3.5 pointer-events-none" />
-              <input
-                type={showPassword ? "text" : "password"}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter your password"
-                className="w-full bg-slate-800/80 border border-slate-700 rounded-lg py-2.5 pl-10 pr-10 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-red-500 transition"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 text-slate-400 hover:text-slate-200 cursor-pointer"
-              >
-                {showPassword ? (
-                  <EyeOffIcon className="size-4" />
-                ) : (
-                  <EyeIcon className="size-4" />
-                )}
-              </button>
+          {hasPassword ? (
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                Enter your current password to verify
+              </label>
+              <div className="relative flex items-center">
+                <LockIcon className="size-4 text-slate-400 absolute left-3.5 pointer-events-none" />
+                <input
+                  type={showPassword ? "text" : "password"}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  className="w-full bg-slate-800/80 border border-slate-700 rounded-lg py-2.5 pl-10 pr-10 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-red-500 transition"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 text-slate-400 hover:text-slate-200 cursor-pointer"
+                >
+                  {showPassword ? (
+                    <EyeOffIcon className="size-4" />
+                  ) : (
+                    <EyeIcon className="size-4" />
+                  )}
+                </button>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                Enter your account email (<span className="text-slate-400">{authUser?.email}</span>) to verify
+              </label>
+              <div className="relative flex items-center">
+                <MailIcon className="size-4 text-slate-400 absolute left-3.5 pointer-events-none" />
+                <input
+                  type="email"
+                  required
+                  value={confirmEmail}
+                  onChange={(e) => setConfirmEmail(e.target.value)}
+                  placeholder={authUser?.email || "you@example.com"}
+                  className="w-full bg-slate-800/80 border border-slate-700 rounded-lg py-2.5 pl-10 pr-4 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-red-500 transition"
+                />
+              </div>
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-medium text-slate-300 mb-1.5">

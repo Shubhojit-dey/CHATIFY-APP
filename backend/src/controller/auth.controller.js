@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { generateToken } from "../lib/utils.js";
 import User from "../models/User.js";
 import Message from "../models/Message.js";
@@ -7,6 +8,18 @@ import "dotenv/config";
 import { sendWelcomeEmail } from "../emails/emailHandler.js";
 import cloudinary from "../lib/cloudinary.js";
 import { getReceiverSocketId, io } from "../lib/socket.js";
+
+const getClientUrl = () => process.env.CLIENT_URL || "http://localhost:5173";
+const getBackendUrl = () =>
+  process.env.BACKEND_URL || `http://localhost:${process.env.PORT || 3000}`;
+
+const formatUserResponse = (user) => ({
+  _id: user._id,
+  username: user.username,
+  email: user.email,
+  profilePicture: user.profilePicture,
+  hasPassword: Boolean(user.password),
+});
 
 // Helper to extract Cloudinary public_id from a full secure_url
 const extractCloudinaryPublicId = (url) => {
@@ -20,10 +33,8 @@ const extractCloudinaryPublicId = (url) => {
     if (uploadIndex === -1) return null;
 
     let pathAfterUpload = url.slice(uploadIndex + uploadMarker.length);
-    // Strip version folder such as "v1797019322/"
     pathAfterUpload = pathAfterUpload.replace(/^v\d+\//, "");
 
-    // Strip file extension (.png, .jpg, .webp, .webm, etc.)
     const lastDotIndex = pathAfterUpload.lastIndexOf(".");
     if (lastDotIndex !== -1) {
       pathAfterUpload = pathAfterUpload.slice(0, lastDotIndex);
@@ -33,6 +44,52 @@ const extractCloudinaryPublicId = (url) => {
   } catch {
     return null;
   }
+};
+
+// Helper to find or create a user from Google / Facebook profile data
+const upsertOAuthUser = async ({ provider, providerId, email, name, picture }) => {
+  const providerField = provider === "google" ? "googleId" : "facebookId";
+  const cleanEmail = email ? email.trim().toLowerCase() : null;
+
+  // 1. Check if user already linked with this provider ID
+  let user = await User.findOne({ [providerField]: providerId });
+  if (user) {
+    if (!user.profilePicture && picture) {
+      user.profilePicture = picture;
+      await user.save();
+    }
+    return user;
+  }
+
+  // 2. Check if an account with the same email already exists and link it
+  if (cleanEmail) {
+    user = await User.findOne({ email: cleanEmail });
+    if (user) {
+      user[providerField] = providerId;
+      if (!user.profilePicture && picture) {
+        user.profilePicture = picture;
+      }
+      await user.save();
+      return user;
+    }
+  }
+
+  // 3. Create a brand-new user account
+  const fallbackEmail = `${provider}_${providerId}@oauth.chatify.local`;
+  const newUser = await User.create({
+    username: (name || "Chatify User").trim(),
+    email: cleanEmail || fallbackEmail,
+    [providerField]: providerId,
+    profilePicture: picture || "",
+  });
+
+  if (cleanEmail) {
+    sendWelcomeEmail(newUser.email, newUser.username, getClientUrl()).catch((err) =>
+      console.error("Error sending OAuth welcome email:", err)
+    );
+  }
+
+  return newUser;
 };
 
 export const signup = async (req, res) => {
@@ -83,18 +140,13 @@ export const signup = async (req, res) => {
 
     const savedUser = await newUser.save();
 
-    res.status(201).json({
-      _id: savedUser._id,
-      username: savedUser.username,
-      email: savedUser.email,
-      profilePicture: savedUser.profilePicture,
-    });
+    res.status(201).json(formatUserResponse(savedUser));
 
     try {
       await sendWelcomeEmail(
         savedUser.email,
         savedUser.username,
-        process.env.CLIENT_URL
+        getClientUrl()
       );
     } catch (error) {
       console.error("Error sending welcome email:", error);
@@ -121,6 +173,12 @@ export const login = async (req, res) => {
       });
     }
 
+    if (!user.password) {
+      return res.status(400).json({
+        message: "This account uses Google or Facebook sign-in. Please use social login.",
+      });
+    }
+
     const isMatch = await bcrypt.compare(password, user.password);
 
     if (!isMatch) {
@@ -131,12 +189,7 @@ export const login = async (req, res) => {
 
     generateToken(user._id, res);
 
-    res.status(200).json({
-      _id: user._id,
-      username: user.username,
-      email: user.email,
-      profilePicture: user.profilePicture,
-    });
+    res.status(200).json(formatUserResponse(user));
   } catch (error) {
     console.error("Error in login:", error);
     res.status(500).json({
@@ -156,8 +209,203 @@ export const logout = (req, res) => {
   });
 };
 
-export const checkAuth = (req, res) => {
-  res.status(200).json({ user: req.user });
+export const checkAuth = async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+    res.status(200).json({ user: formatUserResponse(user) });
+  } catch (error) {
+    console.error("Error in checkAuth:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+};
+
+// ============================================
+// GOOGLE OAUTH 2.0
+// ============================================
+export const googleAuth = (req, res) => {
+  const clientUrl = getClientUrl();
+  if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
+    return res.redirect(
+      `${clientUrl}/login?error=${encodeURIComponent("Google sign-in is not configured yet")}`
+    );
+  }
+
+  const state = crypto.randomBytes(24).toString("hex");
+  res.cookie("oauth_state", state, {
+    httpOnly: true,
+    sameSite: "lax",
+    maxAge: 10 * 60 * 1000,
+  });
+
+  const redirectUri = `${getBackendUrl()}/api/auth/google/callback`;
+  const params = new URLSearchParams({
+    client_id: process.env.GOOGLE_CLIENT_ID,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    scope: "openid email profile",
+    access_type: "offline",
+    prompt: "select_account",
+    state,
+  });
+
+  return res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
+};
+
+export const googleCallback = async (req, res) => {
+  const clientUrl = getClientUrl();
+  const { code, state, error } = req.query;
+  const savedState = req.cookies?.oauth_state;
+
+  res.clearCookie("oauth_state");
+
+  if (error || !code || !state || state !== savedState) {
+    return res.redirect(
+      `${clientUrl}/login?error=${encodeURIComponent("Google sign-in was cancelled or failed")}`
+    );
+  }
+
+  try {
+    const redirectUri = `${getBackendUrl()}/api/auth/google/callback`;
+
+    const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        code,
+        client_id: process.env.GOOGLE_CLIENT_ID,
+        client_secret: process.env.GOOGLE_CLIENT_SECRET,
+        redirect_uri: redirectUri,
+        grant_type: "authorization_code",
+      }),
+    });
+
+    const tokenData = await tokenResponse.json();
+    if (!tokenResponse.ok || !tokenData.access_token) {
+      throw new Error(tokenData.error_description || "Failed to obtain Google token");
+    }
+
+    const profileResponse = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+    });
+
+    const profile = await profileResponse.json();
+    if (!profileResponse.ok || !profile.sub) {
+      throw new Error("Failed to fetch Google user profile");
+    }
+
+    const user = await upsertOAuthUser({
+      provider: "google",
+      providerId: profile.sub,
+      email: profile.email,
+      name: profile.name,
+      picture: profile.picture,
+    });
+
+    generateToken(user._id, res);
+    return res.redirect(`${clientUrl}/`);
+  } catch (err) {
+    console.error("Google OAuth callback error:", err);
+    return res.redirect(
+      `${clientUrl}/login?error=${encodeURIComponent("Google authentication failed")}`
+    );
+  }
+};
+
+// ============================================
+// FACEBOOK OAUTH 2.0
+// ============================================
+export const facebookAuth = (req, res) => {
+  const clientUrl = getClientUrl();
+  if (!process.env.FACEBOOK_APP_ID || !process.env.FACEBOOK_APP_SECRET) {
+    return res.redirect(
+      `${clientUrl}/login?error=${encodeURIComponent("Facebook sign-in is not configured yet")}`
+    );
+  }
+
+  const state = crypto.randomBytes(24).toString("hex");
+  res.cookie("oauth_state", state, {
+    httpOnly: true,
+    sameSite: "lax",
+    maxAge: 10 * 60 * 1000,
+  });
+
+  const redirectUri = `${getBackendUrl()}/api/auth/facebook/callback`;
+  const params = new URLSearchParams({
+    client_id: process.env.FACEBOOK_APP_ID,
+    redirect_uri: redirectUri,
+    scope: "email,public_profile",
+    response_type: "code",
+    state,
+  });
+
+  return res.redirect(`https://www.facebook.com/v21.0/dialog/oauth?${params.toString()}`);
+};
+
+export const facebookCallback = async (req, res) => {
+  const clientUrl = getClientUrl();
+  const { code, state, error } = req.query;
+  const savedState = req.cookies?.oauth_state;
+
+  res.clearCookie("oauth_state");
+
+  if (error || !code || !state || state !== savedState) {
+    return res.redirect(
+      `${clientUrl}/login?error=${encodeURIComponent("Facebook sign-in was cancelled or failed")}`
+    );
+  }
+
+  try {
+    const redirectUri = `${getBackendUrl()}/api/auth/facebook/callback`;
+
+    const tokenParams = new URLSearchParams({
+      client_id: process.env.FACEBOOK_APP_ID,
+      client_secret: process.env.FACEBOOK_APP_SECRET,
+      redirect_uri: redirectUri,
+      code,
+    });
+
+    const tokenResponse = await fetch(
+      `https://graph.facebook.com/v21.0/oauth/access_token?${tokenParams.toString()}`
+    );
+
+    const tokenData = await tokenResponse.json();
+    if (!tokenResponse.ok || !tokenData.access_token) {
+      throw new Error(tokenData.error?.message || "Failed to obtain Facebook token");
+    }
+
+    const profileParams = new URLSearchParams({
+      fields: "id,name,email,picture.type(large)",
+      access_token: tokenData.access_token,
+    });
+
+    const profileResponse = await fetch(
+      `https://graph.facebook.com/me?${profileParams.toString()}`
+    );
+
+    const profile = await profileResponse.json();
+    if (!profileResponse.ok || !profile.id) {
+      throw new Error("Failed to fetch Facebook user profile");
+    }
+
+    const user = await upsertOAuthUser({
+      provider: "facebook",
+      providerId: profile.id,
+      email: profile.email,
+      name: profile.name,
+      picture: profile.picture?.data?.url || "",
+    });
+
+    generateToken(user._id, res);
+    return res.redirect(`${clientUrl}/`);
+  } catch (err) {
+    console.error("Facebook OAuth callback error:", err);
+    return res.redirect(
+      `${clientUrl}/login?error=${encodeURIComponent("Facebook authentication failed")}`
+    );
+  }
 };
 
 export const updateProfile = async (req, res) => {
@@ -175,7 +423,6 @@ export const updateProfile = async (req, res) => {
 
     const uploadResponse = await cloudinary.uploader.upload(profilePicture);
 
-    // Delete previous profile picture from Cloudinary if one existed
     const oldPublicId = extractCloudinaryPublicId(existingUser?.profilePicture);
     if (oldPublicId) {
       await cloudinary.uploader
@@ -235,7 +482,6 @@ export const updateUserDetails = async (req, res) => {
       });
     }
 
-    // Ensure no other account is using the new email
     const emailTaken = await User.findOne({
       email: cleanEmail,
       _id: { $ne: userID },
@@ -265,7 +511,7 @@ export const updateUserDetails = async (req, res) => {
       userID,
       { $set: updateFields },
       { returnDocument: "after" }
-    ).select("-password");
+    );
 
     io.emit("userProfileUpdated", {
       userId: updatedUser._id.toString(),
@@ -276,7 +522,7 @@ export const updateUserDetails = async (req, res) => {
 
     return res.status(200).json({
       message: "User details updated successfully",
-      user: updatedUser,
+      user: formatUserResponse(updatedUser),
     });
   } catch (error) {
     console.error("Error in updateUserDetails:", error);
@@ -287,17 +533,11 @@ export const updateUserDetails = async (req, res) => {
 };
 
 export const deleteAccount = async (req, res) => {
-  const { password } = req.body;
+  const { password, email } = req.body;
 
   try {
     const userID = req.user._id;
     const userIdStr = userID.toString();
-
-    if (!password) {
-      return res.status(400).json({
-        message: "Password is required to delete your account",
-      });
-    }
 
     const user = await User.findById(userID);
     if (!user) {
@@ -306,11 +546,26 @@ export const deleteAccount = async (req, res) => {
       });
     }
 
-    const isPasswordValid = await bcrypt.compare(password, user.password);
-    if (!isPasswordValid) {
-      return res.status(400).json({
-        message: "Incorrect password. Account deletion cancelled.",
-      });
+    // Verify password for local accounts, or email for OAuth-only accounts
+    if (user.password) {
+      if (!password) {
+        return res.status(400).json({
+          message: "Password is required to delete your account",
+        });
+      }
+
+      const isPasswordValid = await bcrypt.compare(password, user.password);
+      if (!isPasswordValid) {
+        return res.status(400).json({
+          message: "Incorrect password. Account deletion cancelled.",
+        });
+      }
+    } else {
+      if (!email || email.trim().toLowerCase() !== user.email.toLowerCase()) {
+        return res.status(400).json({
+          message: "Email confirmation does not match your account.",
+        });
+      }
     }
 
     // 1. Gather all Cloudinary assets belonging to this user and their conversations
