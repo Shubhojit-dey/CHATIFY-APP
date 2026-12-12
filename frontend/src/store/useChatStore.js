@@ -892,11 +892,14 @@ export const useChatStore = create((set, get) => ({
 
     socket.on("newMessage", (newMessage) => {
       const { selectedUser, isSoundEnabled, syncSidebarPreview } = get();
-      const senderIdStr = newMessage.senderId?.toString();
-      const isChatOpenWithSender = selectedUser?._id === senderIdStr;
+      const senderIdStr =
+        typeof newMessage.senderId === "object"
+          ? newMessage.senderId?._id?.toString()
+          : newMessage.senderId?.toString();
+      const isChatOpenWithSender = selectedUser?._id?.toString() === senderIdStr;
 
       set((state) => ({
-        typingUsers: state.typingUsers.filter((id) => id !== senderIdStr),
+        typingUsers: state.typingUsers.filter((id) => id?.toString() !== senderIdStr),
       }));
 
       if (isChatOpenWithSender) {
@@ -907,7 +910,7 @@ export const useChatStore = create((set, get) => ({
         }));
         syncSidebarPreview(senderIdStr, newMessage, false);
         get().markMessagesAsRead(senderIdStr);
-      } else {
+      } else if (senderIdStr) {
         syncSidebarPreview(senderIdStr, newMessage, true);
       }
 
@@ -1092,11 +1095,17 @@ export const useChatStore = create((set, get) => ({
 
     socket.on("messagesRead", ({ byUserId }) => {
       set((state) => ({
-        messages: state.messages.map((msg) =>
-          msg.receiverId === byUserId ? { ...msg, isRead: true } : msg
-        ),
+        messages: state.messages.map((msg) => {
+          const receiverIdStr =
+            typeof msg.receiverId === "object"
+              ? msg.receiverId?._id?.toString()
+              : msg.receiverId?.toString();
+          return receiverIdStr === byUserId?.toString()
+            ? { ...msg, isRead: true }
+            : msg;
+        }),
         chats: state.chats.map((chat) =>
-          chat._id === byUserId && chat.lastMessage
+          chat._id?.toString() === byUserId?.toString() && chat.lastMessage
             ? {
                 ...chat,
                 lastMessage: { ...chat.lastMessage, isRead: true },
