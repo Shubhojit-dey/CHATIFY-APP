@@ -1,7 +1,20 @@
 import Message from "../models/Message.js";
+import Group from "../models/Group.js";
 import User from "../models/User.js";
 import cloudinary from "../lib/cloudinary.js";
 import { getReceiverSocketId, io } from "../lib/socket.js";
+
+const verifyMessageParticipant = async (message, userIdStr) => {
+  if (message.groupId) {
+    const group = await Group.findById(message.groupId).select("members");
+    if (!group) return false;
+    return group.members.some((id) => id.toString() === userIdStr);
+  }
+  return (
+    message.senderId.toString() === userIdStr ||
+    message.receiverId?.toString() === userIdStr
+  );
+};
 
 // ============================================
 // 1. GET ALL CONTACTS EXCEPT LOGGED-IN USER
@@ -34,6 +47,7 @@ export const getMessagesByUserId = async (req, res) => {
     const { id: userToChatId } = req.params;
 
     const messages = await Message.find({
+      groupId: null,
       $or: [
         { senderId: myId, receiverId: userToChatId },
         { senderId: userToChatId, receiverId: myId },
@@ -45,7 +59,7 @@ export const getMessagesByUserId = async (req, res) => {
 
     // Mark unread messages from this sender as read
     const unreadUpdate = await Message.updateMany(
-      { senderId: userToChatId, receiverId: myId, isRead: false },
+      { groupId: null, senderId: userToChatId, receiverId: myId, isRead: false },
       { $set: { isRead: true } }
     );
 
@@ -168,7 +182,129 @@ export const sendMessage = async (req, res) => {
 };
 
 // ============================================
-// 4. MARK MESSAGES AS READ
+// 4. EDIT A SENT TEXT MESSAGE (1-ON-1 OR GROUP)
+// ============================================
+export const editMessage = async (req, res) => {
+  try {
+    const { messageId } = req.params;
+    const { text } = req.body;
+    const myId = req.user._id.toString();
+
+    if (typeof text !== "string" || !text.trim()) {
+      return res.status(400).json({ error: "Edited message text cannot be empty" });
+    }
+
+    if (text.trim().length > 2000) {
+      return res.status(400).json({ error: "Message exceeds 2000 characters" });
+    }
+
+    const message = await Message.findById(messageId);
+    if (!message || message.isDeletedForEveryone) {
+      return res.status(404).json({ error: "Message not found" });
+    }
+
+    if (message.senderId.toString() !== myId) {
+      return res.status(403).json({ error: "You can only edit your own messages" });
+    }
+
+    const trimmedText = text.trim();
+    if (message.text === trimmedText) {
+      return res.status(200).json({
+        messageId: message._id.toString(),
+        text: message.text,
+        isEdited: message.isEdited,
+        editedAt: message.editedAt,
+      });
+    }
+
+    message.text = trimmedText;
+    message.isEdited = true;
+    message.editedAt = new Date();
+    await message.save();
+
+    const payload = {
+      messageId: message._id.toString(),
+      groupId: message.groupId ? message.groupId.toString() : null,
+      text: message.text,
+      isEdited: true,
+      editedAt: message.editedAt,
+    };
+
+    if (message.groupId) {
+      io.to(`group:${message.groupId.toString()}`).emit("messageEdited", payload);
+    } else if (message.receiverId) {
+      const receiverSocketId = getReceiverSocketId(message.receiverId.toString());
+      if (receiverSocketId) {
+        io.to(receiverSocketId).emit("messageEdited", payload);
+      }
+    }
+
+    return res.status(200).json(payload);
+  } catch (error) {
+    console.error("Error editing message:", error);
+    return res.status(500).json({
+      error: "Internal server error",
+    });
+  }
+};
+
+// ============================================
+// 5. PIN OR UNPIN A MESSAGE (1-ON-1 OR GROUP)
+// ============================================
+export const togglePinMessage = async (req, res) => {
+  try {
+    const { messageId } = req.params;
+    const myId = req.user._id.toString();
+
+    const message = await Message.findById(messageId);
+    if (!message || message.isDeletedForEveryone) {
+      return res.status(404).json({ error: "Message not found" });
+    }
+
+    const isParticipant = await verifyMessageParticipant(message, myId);
+    if (!isParticipant) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+
+    const nextPinnedState = !message.isPinned;
+    message.isPinned = nextPinnedState;
+    message.pinnedBy = nextPinnedState ? req.user._id : null;
+    message.pinnedAt = nextPinnedState ? new Date() : null;
+    await message.save();
+
+    const payload = {
+      messageId: message._id.toString(),
+      groupId: message.groupId ? message.groupId.toString() : null,
+      isPinned: message.isPinned,
+      pinnedBy: message.pinnedBy ? message.pinnedBy.toString() : null,
+      pinnedAt: message.pinnedAt,
+    };
+
+    if (message.groupId) {
+      io.to(`group:${message.groupId.toString()}`).emit("messagePinned", payload);
+    } else {
+      const otherUserId =
+        message.senderId.toString() === myId
+          ? message.receiverId.toString()
+          : message.senderId.toString();
+
+      const otherSocketId = getReceiverSocketId(otherUserId);
+      if (otherSocketId) {
+        io.to(otherSocketId).emit("messagePinned", payload);
+      }
+    }
+
+    return res.status(200).json(payload);
+  } catch (error) {
+    console.error("Error pinning message:", error);
+    return res.status(500).json({
+      error: "Internal server error",
+    });
+  }
+};
+
+// ============================================
+// 6. MARK MESSAGES AS READ
 // ============================================
 export const markMessagesAsRead = async (req, res) => {
   try {
@@ -176,7 +312,7 @@ export const markMessagesAsRead = async (req, res) => {
     const { id: senderId } = req.params;
 
     await Message.updateMany(
-      { senderId, receiverId: myId, isRead: false },
+      { groupId: null, senderId, receiverId: myId, isRead: false },
       { $set: { isRead: true } }
     );
 
@@ -195,7 +331,7 @@ export const markMessagesAsRead = async (req, res) => {
 };
 
 // ============================================
-// 5. REACT TO A MESSAGE (TOGGLE EMOJI)
+// 7. REACT TO A MESSAGE (1-ON-1 OR GROUP)
 // ============================================
 export const reactToMessage = async (req, res) => {
   try {
@@ -212,8 +348,7 @@ export const reactToMessage = async (req, res) => {
       return res.status(404).json({ error: "Message not found" });
     }
 
-    const isParticipant =
-      message.senderId.toString() === myId || message.receiverId.toString() === myId;
+    const isParticipant = await verifyMessageParticipant(message, myId);
     if (!isParticipant) {
       return res.status(403).json({ error: "Unauthorized" });
     }
@@ -234,23 +369,26 @@ export const reactToMessage = async (req, res) => {
 
     await message.save();
 
-    const otherUserId =
-      message.senderId.toString() === myId
-        ? message.receiverId.toString()
-        : message.senderId.toString();
-
-    const otherSocketId = getReceiverSocketId(otherUserId);
-    if (otherSocketId) {
-      io.to(otherSocketId).emit("messageReaction", {
-        messageId: message._id.toString(),
-        reactions: message.reactions,
-      });
-    }
-
-    return res.status(200).json({
+    const payload = {
       messageId: message._id.toString(),
       reactions: message.reactions,
-    });
+    };
+
+    if (message.groupId) {
+      io.to(`group:${message.groupId.toString()}`).emit("messageReaction", payload);
+    } else {
+      const otherUserId =
+        message.senderId.toString() === myId
+          ? message.receiverId.toString()
+          : message.senderId.toString();
+
+      const otherSocketId = getReceiverSocketId(otherUserId);
+      if (otherSocketId) {
+        io.to(otherSocketId).emit("messageReaction", payload);
+      }
+    }
+
+    return res.status(200).json(payload);
   } catch (error) {
     console.error("Error reacting to message:", error);
     return res.status(500).json({
@@ -260,7 +398,7 @@ export const reactToMessage = async (req, res) => {
 };
 
 // ============================================
-// 6. DELETE MESSAGE ("me" OR "everyone")
+// 8. DELETE MESSAGE ("me" OR "everyone")
 // ============================================
 export const deleteMessage = async (req, res) => {
   try {
@@ -273,12 +411,12 @@ export const deleteMessage = async (req, res) => {
       return res.status(404).json({ error: "Message not found" });
     }
 
-    const isSender = message.senderId.toString() === myId;
-    const isReceiver = message.receiverId.toString() === myId;
-
-    if (!isSender && !isReceiver) {
+    const isParticipant = await verifyMessageParticipant(message, myId);
+    if (!isParticipant) {
       return res.status(403).json({ error: "Unauthorized" });
     }
+
+    const isSender = message.senderId.toString() === myId;
 
     if (deleteType === "everyone") {
       if (!isSender) {
@@ -288,6 +426,9 @@ export const deleteMessage = async (req, res) => {
       }
 
       message.isDeletedForEveryone = true;
+      message.isPinned = false;
+      message.pinnedBy = null;
+      message.pinnedAt = null;
       message.text = "";
       message.image = "";
       message.audio = "";
@@ -295,18 +436,22 @@ export const deleteMessage = async (req, res) => {
       message.reactions = [];
       await message.save();
 
-      const receiverSocketId = getReceiverSocketId(message.receiverId.toString());
-      if (receiverSocketId) {
-        io.to(receiverSocketId).emit("messageDeleted", {
-          messageId: message._id.toString(),
-          deleteType: "everyone",
-        });
+      const payload = {
+        messageId: message._id.toString(),
+        groupId: message.groupId ? message.groupId.toString() : null,
+        deleteType: "everyone",
+      };
+
+      if (message.groupId) {
+        io.to(`group:${message.groupId.toString()}`).emit("messageDeleted", payload);
+      } else if (message.receiverId) {
+        const receiverSocketId = getReceiverSocketId(message.receiverId.toString());
+        if (receiverSocketId) {
+          io.to(receiverSocketId).emit("messageDeleted", payload);
+        }
       }
 
-      return res.status(200).json({
-        messageId: message._id.toString(),
-        deleteType: "everyone",
-      });
+      return res.status(200).json(payload);
     }
 
     await Message.findByIdAndUpdate(messageId, {
@@ -326,25 +471,26 @@ export const deleteMessage = async (req, res) => {
 };
 
 // ============================================
-// 7. GET CHAT PARTNERS (ACCEPTED FRIENDS & EXISTING THREADS)
+// 9. GET CHAT PARTNERS (WITH LAST MESSAGE PREVIEW & UNREAD COUNT)
 // ============================================
 export const getChatPartners = async (req, res) => {
   try {
     const loggedInUserId = req.user._id;
+    const currentUserIdStr = loggedInUserId.toString();
 
     const [currentUser, messages] = await Promise.all([
       User.findById(loggedInUserId).select("friends"),
       Message.find({
+        groupId: null,
         $or: [{ senderId: loggedInUserId }, { receiverId: loggedInUserId }],
         deletedFor: { $ne: loggedInUserId },
-      }),
+      }).sort({ createdAt: -1 }),
     ]);
 
     const messagePartnerIds = messages.map((msg) => {
       const senderId = msg.senderId.toString();
       const receiverId = msg.receiverId.toString();
-      const currentUserId = loggedInUserId.toString();
-      return senderId === currentUserId ? receiverId : senderId;
+      return senderId === currentUserIdStr ? receiverId : senderId;
     });
 
     const friendIds = (currentUser?.friends || []).map((id) => id.toString());
@@ -361,8 +507,51 @@ export const getChatPartners = async (req, res) => {
       _id: { $in: uniquePartnerIds },
     }).select("-password");
 
+    const enrichedPartners = await Promise.all(
+      chatPartners.map(async (partner) => {
+        const partnerIdStr = partner._id.toString();
+
+        const lastMessage = messages.find(
+          (msg) =>
+            msg.senderId.toString() === partnerIdStr ||
+            msg.receiverId.toString() === partnerIdStr
+        );
+
+        const unreadCount = await Message.countDocuments({
+          groupId: null,
+          senderId: partner._id,
+          receiverId: loggedInUserId,
+          isRead: false,
+          deletedFor: { $ne: loggedInUserId },
+        });
+
+        return {
+          ...partner.toObject(),
+          lastMessage: lastMessage
+            ? {
+                _id: lastMessage._id,
+                text: lastMessage.text,
+                image: lastMessage.image,
+                audio: lastMessage.audio,
+                senderId: lastMessage.senderId,
+                createdAt: lastMessage.createdAt,
+                isRead: Boolean(lastMessage.isRead),
+                isDeletedForEveryone: Boolean(lastMessage.isDeletedForEveryone),
+              }
+            : null,
+          unreadCount,
+        };
+      })
+    );
+
+    enrichedPartners.sort((a, b) => {
+      const timeA = a.lastMessage ? new Date(a.lastMessage.createdAt).getTime() : 0;
+      const timeB = b.lastMessage ? new Date(b.lastMessage.createdAt).getTime() : 0;
+      return timeB - timeA;
+    });
+
     return res.status(200).json({
-      chatPartners,
+      chatPartners: enrichedPartners,
     });
   } catch (error) {
     console.error("Error fetching chat partners:", error);

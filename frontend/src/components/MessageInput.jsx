@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  CheckIcon,
   ImageIcon,
   MicIcon,
+  PencilIcon,
   SendIcon,
   SquareIcon,
   Trash2Icon,
@@ -24,15 +26,28 @@ function MessageInput() {
   const [audioBlob, setAudioBlob] = useState(null);
   const [audioUrl, setAudioUrl] = useState(null);
 
+  const textInputRef = useRef(null);
   const fileInputRef = useRef(null);
   const typingTimeoutRef = useRef(null);
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
   const timerIntervalRef = useRef(null);
 
-  const { sendMessage, isSoundEnabled, selectedUser, replyingTo, clearReplyingTo } =
-    useChatStore();
+  const {
+    sendMessage,
+    sendGroupMessage,
+    editMessage,
+    isSoundEnabled,
+    selectedUser,
+    selectedGroup,
+    replyingTo,
+    clearReplyingTo,
+    editingMessage,
+    clearEditingMessage,
+  } = useChatStore();
   const { socket, authUser } = useAuthStore();
+
+  const activeConversationId = selectedGroup?._id || selectedUser?._id;
 
   useEffect(() => {
     return () => {
@@ -42,21 +57,50 @@ function MessageInput() {
         mediaRecorderRef.current.stop();
       }
     };
-  }, [selectedUser]);
+  }, [activeConversationId]);
+
+  useEffect(() => {
+    if (editingMessage) {
+      setText(editingMessage.text || "");
+      setImagePreview(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      textInputRef.current?.focus();
+    }
+  }, [editingMessage]);
+
+  const handleCancelEdit = () => {
+    clearEditingMessage();
+    setText("");
+  };
 
   const emitTypingStatus = () => {
-    if (!socket || !selectedUser) return;
-    socket.emit("typing", { receiverId: selectedUser._id });
+    if (!socket || editingMessage) return;
 
-    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-    typingTimeoutRef.current = setTimeout(() => {
-      socket.emit("stopTyping", { receiverId: selectedUser._id });
-    }, 1500);
+    if (selectedGroup) {
+      socket.emit("groupTyping", { groupId: selectedGroup._id });
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = setTimeout(() => {
+        socket.emit("groupStopTyping", { groupId: selectedGroup._id });
+      }, 1500);
+      return;
+    }
+
+    if (selectedUser) {
+      socket.emit("typing", { receiverId: selectedUser._id });
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = setTimeout(() => {
+        socket.emit("stopTyping", { receiverId: selectedUser._id });
+      }, 1500);
+    }
   };
 
   const stopTypingImmediately = () => {
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-    if (socket && selectedUser) {
+    if (!socket) return;
+
+    if (selectedGroup) {
+      socket.emit("groupStopTyping", { groupId: selectedGroup._id });
+    } else if (selectedUser) {
       socket.emit("stopTyping", { receiverId: selectedUser._id });
     }
   };
@@ -138,8 +182,30 @@ function MessageInput() {
     return `${mins}:${rem < 10 ? "0" : ""}${rem}`;
   };
 
+  const dispatchMessage = async (payload) => {
+    if (selectedGroup) {
+      await sendGroupMessage(payload);
+    } else {
+      await sendMessage(payload);
+    }
+  };
+
   const handleSendMessage = async (e) => {
     e.preventDefault();
+
+    if (editingMessage) {
+      const trimmed = text.trim();
+      if (!trimmed) {
+        toast.error("Message cannot be empty");
+        return;
+      }
+      if (isSoundEnabled) playRandomKeyStrokeSound();
+      const targetId = editingMessage._id;
+      setText("");
+      await editMessage(targetId, trimmed);
+      return;
+    }
+
     if (!text.trim() && !imagePreview && !audioBlob) return;
 
     stopTypingImmediately();
@@ -152,7 +218,7 @@ function MessageInput() {
 
       const reader = new FileReader();
       reader.onloadend = async () => {
-        await sendMessage({
+        await dispatchMessage({
           text: text.trim(),
           image: imagePreview,
           audio: reader.result,
@@ -173,20 +239,55 @@ function MessageInput() {
     setText("");
     removeImage();
 
-    await sendMessage(payload);
+    await dispatchMessage(payload);
+  };
+
+  const getReplyTargetName = () => {
+    if (!replyingTo) return "";
+    const senderId =
+      typeof replyingTo.senderId === "object"
+        ? replyingTo.senderId?._id
+        : replyingTo.senderId;
+    if (senderId === authUser?._id) return "yourself";
+    if (typeof replyingTo.senderId === "object" && replyingTo.senderId?.username) {
+      return replyingTo.senderId.username;
+    }
+    return selectedUser?.username || "member";
   };
 
   const hasContentToSend = Boolean(text.trim() || imagePreview || audioBlob);
 
   return (
     <div className="p-4 border-t border-slate-700/50">
+      {/* EDITING MESSAGE BANNER */}
+      {editingMessage && (
+        <div className="max-w-3xl mx-auto mb-3 bg-slate-800/90 border-l-4 border-amber-400 rounded-lg px-3.5 py-2 flex items-center justify-between">
+          <div className="min-w-0 flex items-center gap-2.5">
+            <PencilIcon className="size-4 text-amber-400 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-amber-400">Editing message</p>
+              <p className="text-xs text-slate-300 truncate max-w-md">
+                {editingMessage.text}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleCancelEdit}
+            className="text-slate-400 hover:text-slate-200 p-1 cursor-pointer"
+            title="Cancel edit (Esc)"
+          >
+            <XIcon className="size-4" />
+          </button>
+        </div>
+      )}
+
       {/* QUOTE-REPLY PREVIEW BANNER */}
-      {replyingTo && (
+      {replyingTo && !editingMessage && (
         <div className="max-w-3xl mx-auto mb-3 bg-slate-800/80 border-l-4 border-cyan-400 rounded-lg px-3.5 py-2 flex items-center justify-between">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-cyan-400">
-              Replying to{" "}
-              {replyingTo.senderId === authUser._id ? "yourself" : selectedUser.username}
+              Replying to {getReplyTargetName()}
             </p>
             <p className="text-xs text-slate-300 truncate max-w-md">
               {replyingTo.text || (replyingTo.image ? "📷 Photo" : "🎤 Voice message")}
@@ -203,7 +304,7 @@ function MessageInput() {
       )}
 
       {/* IMAGE ATTACHMENT PREVIEW */}
-      {imagePreview && (
+      {imagePreview && !editingMessage && (
         <div className="max-w-3xl mx-auto mb-3 flex items-center">
           <div className="relative">
             <img
@@ -223,7 +324,7 @@ function MessageInput() {
       )}
 
       {/* RECORDED VOICE NOTE PREVIEW */}
-      {audioUrl && !isRecording && (
+      {audioUrl && !isRecording && !editingMessage && (
         <div className="max-w-3xl mx-auto mb-3 flex items-center justify-between gap-3 bg-slate-800/70 border border-slate-700/60 rounded-lg px-3.5 py-1.5">
           <VoiceMessagePlayer src={audioUrl} duration={recordingSeconds} isMine={false} />
           <button
@@ -269,6 +370,7 @@ function MessageInput() {
       ) : (
         <form onSubmit={handleSendMessage} className="max-w-3xl mx-auto flex space-x-3">
           <input
+            ref={textInputRef}
             type="text"
             value={text}
             onChange={(e) => {
@@ -276,32 +378,61 @@ function MessageInput() {
               emitTypingStatus();
               if (isSoundEnabled) playRandomKeyStrokeSound();
             }}
-            placeholder="Type your message..."
-            className="flex-1 bg-slate-800/50 border border-slate-700/50 rounded-lg py-2.5 px-4 text-slate-200 placeholder-slate-400 focus:outline-none focus:border-cyan-500 transition"
-          />
-
-          <input
-            type="file"
-            accept="image/*"
-            ref={fileInputRef}
-            onChange={handleImageChange}
-            className="hidden"
-          />
-
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className={`bg-slate-800/50 border border-slate-700/50 rounded-lg px-4 transition-colors cursor-pointer ${
-              imagePreview
-                ? "text-cyan-400 border-cyan-500/50"
-                : "text-slate-400 hover:text-slate-200"
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && editingMessage) {
+                e.stopPropagation();
+                handleCancelEdit();
+              }
+            }}
+            placeholder={
+              editingMessage
+                ? "Edit your message..."
+                : selectedGroup
+                ? `Message #${selectedGroup.name}...`
+                : "Type your message..."
+            }
+            className={`flex-1 bg-slate-800/50 border rounded-lg py-2.5 px-4 text-slate-200 placeholder-slate-400 focus:outline-none transition ${
+              editingMessage
+                ? "border-amber-500/60 focus:border-amber-400"
+                : "border-slate-700/50 focus:border-cyan-500"
             }`}
-            title="Attach image"
-          >
-            <ImageIcon className="w-5 h-5" />
-          </button>
+          />
 
-          {hasContentToSend ? (
+          {!editingMessage && (
+            <>
+              <input
+                type="file"
+                accept="image/*"
+                ref={fileInputRef}
+                onChange={handleImageChange}
+                className="hidden"
+              />
+
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className={`bg-slate-800/50 border border-slate-700/50 rounded-lg px-4 transition-colors cursor-pointer ${
+                  imagePreview
+                    ? "text-cyan-400 border-cyan-500/50"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+                title="Attach image"
+              >
+                <ImageIcon className="w-5 h-5" />
+              </button>
+            </>
+          )}
+
+          {editingMessage ? (
+            <button
+              type="submit"
+              disabled={!text.trim()}
+              className="bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 rounded-lg px-4 py-2.5 font-semibold hover:from-amber-400 hover:to-amber-500 transition-all disabled:opacity-40 cursor-pointer"
+              title="Save edit"
+            >
+              <CheckIcon className="w-5 h-5" />
+            </button>
+          ) : hasContentToSend ? (
             <button
               type="submit"
               className="bg-gradient-to-r from-cyan-500 to-cyan-600 text-white rounded-lg px-4 py-2.5 font-medium hover:from-cyan-600 hover:to-cyan-700 transition-all cursor-pointer"

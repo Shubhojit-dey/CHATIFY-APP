@@ -1,63 +1,269 @@
-import { useEffect } from "react";
-import { UserIcon } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { UserIcon, UsersIcon } from "lucide-react";
 import { useChatStore } from "../store/useChatStore";
 import UsersLoadingSkeleton from "./UsersLoadingSkeleton";
 import NoChatsFound from "./NoChatsFound";
 import { useAuthStore } from "../store/useAuthStore";
 
+const formatChatTime = (dateString) => {
+  if (!dateString) return "";
+  const date = new Date(dateString);
+  const now = new Date();
+
+  if (date.toDateString() === now.toDateString()) {
+    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) {
+    return "Yesterday";
+  }
+
+  return date.toLocaleDateString([], { month: "short", day: "numeric" });
+};
+
+const getDirectPreviewText = (lastMessage, myId) => {
+  if (!lastMessage) return "Start a conversation";
+  if (lastMessage.isDeletedForEveryone) return "🚫 This message was deleted";
+
+  const isMine = lastMessage.senderId?.toString() === myId?.toString();
+  const prefix = isMine ? "You: " : "";
+
+  if (lastMessage.image && !lastMessage.text) return `${prefix}📷 Photo`;
+  if (lastMessage.audio && !lastMessage.text) return `${prefix}🎤 Voice message`;
+  if (lastMessage.text) return `${prefix}${lastMessage.text}`;
+
+  return "Message";
+};
+
+const getGroupPreviewText = (lastMessage, myId) => {
+  if (!lastMessage) return "Group created • Tap to chat";
+  if (lastMessage.isDeletedForEveryone) return "🚫 This message was deleted";
+
+  const isMine = lastMessage.senderId?.toString() === myId?.toString();
+  const senderPrefix = isMine
+    ? "You: "
+    : `${lastMessage.senderName || "Member"}: `;
+
+  if (lastMessage.image && !lastMessage.text) return `${senderPrefix}📷 Photo`;
+  if (lastMessage.audio && !lastMessage.text) return `${senderPrefix}🎤 Voice message`;
+  if (lastMessage.text) return `${senderPrefix}${lastMessage.text}`;
+
+  return "Message";
+};
+
 function ChatsList() {
   const {
     getMyChatPartners,
     chats,
+    groups,
     isUsersLoading,
     setSelectedUser,
+    setSelectedGroup,
     selectedUser,
+    selectedGroup,
     typingUsers,
+    groupTypingUsers,
     searchQuery,
     blockedUsers,
   } = useChatStore();
-  const { onlineUsers } = useAuthStore();
+  const { onlineUsers, authUser } = useAuthStore();
+  const [filterType, setFilterType] = useState("all");
 
   useEffect(() => {
     getMyChatPartners();
   }, [getMyChatPartners]);
 
+  const combinedItems = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+
+    const directItems = chats
+      .filter((chat) => chat.username.toLowerCase().includes(query))
+      .map((chat) => ({
+        type: "direct",
+        id: chat._id,
+        data: chat,
+        sortTime: chat.lastMessage
+          ? new Date(chat.lastMessage.createdAt).getTime()
+          : 0,
+      }));
+
+    const groupItems = groups
+      .filter((group) => group.name.toLowerCase().includes(query))
+      .map((group) => ({
+        type: "group",
+        id: group._id,
+        data: group,
+        sortTime: group.lastMessage
+          ? new Date(group.lastMessage.createdAt).getTime()
+          : new Date(group.createdAt || 0).getTime(),
+      }));
+
+    let merged = [...directItems, ...groupItems];
+    if (filterType === "direct") merged = directItems;
+    if (filterType === "groups") merged = groupItems;
+
+    return merged.sort((a, b) => b.sortTime - a.sortTime);
+  }, [chats, groups, searchQuery, filterType]);
+
   if (isUsersLoading) return <UsersLoadingSkeleton />;
 
-  const query = searchQuery.trim().toLowerCase();
-  const filteredChats = chats.filter((chat) =>
-    chat.username.toLowerCase().includes(query)
-  );
-
-  if (chats.length === 0) return <NoChatsFound />;
-
-  if (filteredChats.length === 0) {
-    return (
-      <div className="text-center py-8 px-4">
-        <p className="text-slate-400 text-sm">No chats matching "{searchQuery}"</p>
-      </div>
-    );
-  }
+  if (chats.length === 0 && groups.length === 0) return <NoChatsFound />;
 
   return (
     <>
-      {filteredChats.map((chat) => {
-        const isOnline = onlineUsers.includes(chat._id);
-        const isSelected = selectedUser?._id === chat._id;
-        const isTyping = typingUsers.includes(chat._id);
-        const isBlocked = blockedUsers.includes(chat._id);
+      {/* FILTER PILLS WHEN GROUPS EXIST */}
+      {groups.length > 0 && (
+        <div className="flex items-center gap-1.5 pb-1">
+          {[
+            { key: "all", label: "All" },
+            { key: "direct", label: "Direct" },
+            { key: "groups", label: `Groups (${groups.length})` },
+          ].map((pill) => (
+            <button
+              key={pill.key}
+              type="button"
+              onClick={() => setFilterType(pill.key)}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
+                filterType === pill.key
+                  ? "bg-cyan-500/20 text-cyan-400 border border-cyan-500/40"
+                  : "bg-slate-800/60 text-slate-400 hover:text-slate-200 border border-transparent"
+              }`}
+            >
+              {pill.label}
+            </button>
+          ))}
+        </div>
+      )}
 
-        return (
-          <div
-            key={chat._id}
-            className={`p-3.5 rounded-lg cursor-pointer transition-colors ${
-              isSelected ? "bg-cyan-500/25" : "bg-cyan-500/10 hover:bg-cyan-500/20"
-            }`}
-            onClick={() => setSelectedUser(chat)}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className={`avatar ${isOnline && !isBlocked ? "online" : "offline"}`}>
+      {combinedItems.length === 0 ? (
+        <div className="text-center py-8 px-4">
+          <p className="text-slate-400 text-sm">
+            {searchQuery
+              ? `No chats matching "${searchQuery}"`
+              : "No conversations in this filter"}
+          </p>
+        </div>
+      ) : (
+        combinedItems.map((item) => {
+          if (item.type === "group") {
+            const group = item.data;
+            const isSelected = selectedGroup?._id === group._id;
+            const unreadCount = group.unreadCount || 0;
+            const typingMap = groupTypingUsers[group._id] || {};
+            const typingNames = Object.values(typingMap);
+
+            return (
+              <div
+                key={`group-${group._id}`}
+                onClick={() => setSelectedGroup(group)}
+                className={`p-3.5 rounded-lg cursor-pointer transition-all border ${
+                  isSelected
+                    ? "bg-cyan-500/25 border-cyan-500/40"
+                    : unreadCount > 0
+                    ? "bg-slate-800/85 hover:bg-slate-800 border-cyan-500/25"
+                    : "bg-cyan-500/10 hover:bg-cyan-500/20 border-transparent"
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  {/* GROUP AVATAR */}
+                  <div className="relative shrink-0">
+                    <div className="size-11 rounded-full bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center overflow-hidden">
+                      {group.avatar ? (
+                        <img
+                          src={group.avatar}
+                          alt={group.name}
+                          className="size-full object-cover"
+                        />
+                      ) : (
+                        <UsersIcon className="size-5 text-cyan-400" />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* GROUP NAME, PREVIEW & UNREAD BADGE */}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <h4
+                          className={`text-sm truncate ${
+                            unreadCount > 0
+                              ? "font-bold text-white"
+                              : "font-medium text-slate-200"
+                          }`}
+                        >
+                          {group.name}
+                        </h4>
+                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-700/80 text-slate-300 shrink-0">
+                          {group.members?.length || 0}
+                        </span>
+                      </div>
+
+                      {group.lastMessage?.createdAt && (
+                        <span
+                          className={`text-[11px] shrink-0 ${
+                            unreadCount > 0
+                              ? "text-cyan-400 font-semibold"
+                              : "text-slate-400"
+                          }`}
+                        >
+                          {formatChatTime(group.lastMessage.createdAt)}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 mt-0.5">
+                      {typingNames.length > 0 ? (
+                        <p className="text-cyan-400 text-xs font-medium animate-pulse truncate">
+                          {typingNames[0]} is typing...
+                        </p>
+                      ) : (
+                        <p
+                          className={`text-xs truncate ${
+                            unreadCount > 0
+                              ? "text-slate-200 font-medium"
+                              : "text-slate-400"
+                          }`}
+                        >
+                          {getGroupPreviewText(group.lastMessage, authUser?._id)}
+                        </p>
+                      )}
+
+                      {unreadCount > 0 && (
+                        <span className="shrink-0 min-w-[20px] h-5 px-1.5 rounded-full bg-cyan-500 text-slate-950 text-[11px] font-bold flex items-center justify-center shadow-sm shadow-cyan-500/40">
+                          {unreadCount > 99 ? "99+" : unreadCount}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          }
+
+          const chat = item.data;
+          const isOnline = onlineUsers.includes(chat._id);
+          const isSelected = selectedUser?._id === chat._id;
+          const isTyping = typingUsers.includes(chat._id);
+          const isBlocked = blockedUsers.includes(chat._id);
+          const unreadCount = chat.unreadCount || 0;
+
+          return (
+            <div
+              key={`direct-${chat._id}`}
+              className={`p-3.5 rounded-lg cursor-pointer transition-all border ${
+                isSelected
+                  ? "bg-cyan-500/25 border-cyan-500/40"
+                  : unreadCount > 0
+                  ? "bg-slate-800/85 hover:bg-slate-800 border-cyan-500/25"
+                  : "bg-cyan-500/10 hover:bg-cyan-500/20 border-transparent"
+              }`}
+              onClick={() => setSelectedUser(chat)}
+            >
+              <div className="flex items-center gap-3">
+                {/* AVATAR */}
+                <div className={`avatar ${isOnline && !isBlocked ? "online" : "offline"} shrink-0`}>
                   <div className="size-11 rounded-full bg-slate-700/60 flex items-center justify-center overflow-hidden">
                     {chat.profilePicture ? (
                       <img
@@ -70,27 +276,64 @@ function ChatsList() {
                     )}
                   </div>
                 </div>
-                <div className="min-w-0">
-                  <h4 className="text-slate-200 font-medium text-sm truncate">
-                    {chat.username}
-                  </h4>
-                  {isBlocked ? (
-                    <p className="text-red-400 text-xs">Blocked</p>
-                  ) : isTyping ? (
-                    <p className="text-cyan-400 text-xs font-medium animate-pulse">
-                      typing...
-                    </p>
-                  ) : (
-                    <p className="text-slate-400 text-xs">
-                      {isOnline ? "online" : "offline"}
-                    </p>
-                  )}
+
+                {/* NAME, TIMESTAMP, LAST-MESSAGE PREVIEW & UNREAD BADGE */}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4
+                      className={`text-sm truncate ${
+                        unreadCount > 0
+                          ? "font-bold text-white"
+                          : "font-medium text-slate-200"
+                      }`}
+                    >
+                      {chat.username}
+                    </h4>
+
+                    {chat.lastMessage?.createdAt && (
+                      <span
+                        className={`text-[11px] shrink-0 ${
+                          unreadCount > 0
+                            ? "text-cyan-400 font-semibold"
+                            : "text-slate-400"
+                        }`}
+                      >
+                        {formatChatTime(chat.lastMessage.createdAt)}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 mt-0.5">
+                    {isBlocked ? (
+                      <p className="text-red-400 text-xs truncate">Blocked</p>
+                    ) : isTyping ? (
+                      <p className="text-cyan-400 text-xs font-medium animate-pulse truncate">
+                        typing...
+                      </p>
+                    ) : (
+                      <p
+                        className={`text-xs truncate ${
+                          unreadCount > 0
+                            ? "text-slate-200 font-medium"
+                            : "text-slate-400"
+                        }`}
+                      >
+                        {getDirectPreviewText(chat.lastMessage, authUser?._id)}
+                      </p>
+                    )}
+
+                    {unreadCount > 0 && !isBlocked && (
+                      <span className="shrink-0 min-w-[20px] h-5 px-1.5 rounded-full bg-cyan-500 text-slate-950 text-[11px] font-bold flex items-center justify-center shadow-sm shadow-cyan-500/40">
+                        {unreadCount > 99 ? "99+" : unreadCount}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        );
-      })}
+          );
+        })
+      )}
     </>
   );
 }

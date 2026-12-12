@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { generateToken } from "../lib/utils.js";
 import User from "../models/User.js";
 import Message from "../models/Message.js";
+import Group from "../models/Group.js";
 import FriendRequest from "../models/FriendRequest.js";
 import bcrypt from "bcryptjs";
 import "dotenv/config";
@@ -21,7 +22,6 @@ const formatUserResponse = (user) => ({
   hasPassword: Boolean(user.password),
 });
 
-// Helper to extract Cloudinary public_id from a full secure_url
 const extractCloudinaryPublicId = (url) => {
   if (!url || typeof url !== "string" || !url.includes("res.cloudinary.com")) {
     return null;
@@ -33,7 +33,10 @@ const extractCloudinaryPublicId = (url) => {
     if (uploadIndex === -1) return null;
 
     let pathAfterUpload = url.slice(uploadIndex + uploadMarker.length);
-    pathAfterUpload = pathAfterUpload.replace(/^v\d+\//, "");
+    const versionMatch = pathAfterUpload.match(/(?:^|\/)v\d+\/(.+)$/);
+    if (versionMatch) {
+      pathAfterUpload = versionMatch[1];
+    }
 
     const lastDotIndex = pathAfterUpload.lastIndexOf(".");
     if (lastDotIndex !== -1) {
@@ -46,12 +49,10 @@ const extractCloudinaryPublicId = (url) => {
   }
 };
 
-// Helper to find or create a user from Google / Facebook profile data
 const upsertOAuthUser = async ({ provider, providerId, email, name, picture }) => {
   const providerField = provider === "google" ? "googleId" : "facebookId";
   const cleanEmail = email ? email.trim().toLowerCase() : null;
 
-  // 1. Check if user already linked with this provider ID
   let user = await User.findOne({ [providerField]: providerId });
   if (user) {
     if (!user.profilePicture && picture) {
@@ -61,7 +62,6 @@ const upsertOAuthUser = async ({ provider, providerId, email, name, picture }) =
     return user;
   }
 
-  // 2. Check if an account with the same email already exists and link it
   if (cleanEmail) {
     user = await User.findOne({ email: cleanEmail });
     if (user) {
@@ -74,7 +74,6 @@ const upsertOAuthUser = async ({ provider, providerId, email, name, picture }) =
     }
   }
 
-  // 3. Create a brand-new user account
   const fallbackEmail = `${provider}_${providerId}@oauth.chatify.local`;
   const newUser = await User.create({
     username: (name || "Chatify User").trim(),
@@ -426,7 +425,7 @@ export const updateProfile = async (req, res) => {
     const oldPublicId = extractCloudinaryPublicId(existingUser?.profilePicture);
     if (oldPublicId) {
       await cloudinary.uploader
-        .destroy(oldPublicId, { resource_type: "image" })
+        .destroy(oldPublicId, { resource_type: "image", invalidate: true })
         .catch((err) => console.error("Failed to remove old avatar:", err));
     }
 
@@ -546,7 +545,6 @@ export const deleteAccount = async (req, res) => {
       });
     }
 
-    // Verify password for local accounts, or email for OAuth-only accounts
     if (user.password) {
       if (!password) {
         return res.status(400).json({
@@ -568,13 +566,16 @@ export const deleteAccount = async (req, res) => {
       }
     }
 
-    // 1. Gather all Cloudinary assets belonging to this user and their conversations
+    // 1. Gather all Cloudinary assets belonging to this user
     const cloudinaryTasks = [];
 
     const avatarPublicId = extractCloudinaryPublicId(user.profilePicture);
     if (avatarPublicId) {
       cloudinaryTasks.push(
-        cloudinary.uploader.destroy(avatarPublicId, { resource_type: "image" })
+        cloudinary.uploader.destroy(avatarPublicId, {
+          resource_type: "image",
+          invalidate: true,
+        })
       );
     }
 
@@ -589,7 +590,10 @@ export const deleteAccount = async (req, res) => {
         const imgPublicId = extractCloudinaryPublicId(msg.image);
         if (imgPublicId) {
           cloudinaryTasks.push(
-            cloudinary.uploader.destroy(imgPublicId, { resource_type: "image" })
+            cloudinary.uploader.destroy(imgPublicId, {
+              resource_type: "image",
+              invalidate: true,
+            })
           );
         }
       }
@@ -598,7 +602,10 @@ export const deleteAccount = async (req, res) => {
         const audioPublicId = extractCloudinaryPublicId(msg.audio);
         if (audioPublicId) {
           cloudinaryTasks.push(
-            cloudinary.uploader.destroy(audioPublicId, { resource_type: "video" })
+            cloudinary.uploader.destroy(audioPublicId, {
+              resource_type: "video",
+              invalidate: true,
+            })
           );
         }
       }
@@ -608,7 +615,69 @@ export const deleteAccount = async (req, res) => {
       await Promise.allSettled(cloudinaryTasks);
     }
 
-    // 2. Clean up all MongoDB collections referencing this user
+    // 2. Clean up groups the user belongs to
+    const userGroups = await Group.find({ members: userID });
+    for (const group of userGroups) {
+      const remaining = group.members.filter((id) => id.toString() !== userIdStr);
+      const roomName = `group:${group._id.toString()}`;
+
+      if (remaining.length === 0) {
+        const groupMsgs = await Message.find({ groupId: group._id }).select("image audio");
+        const groupCleanup = [];
+        const groupAvatarId = extractCloudinaryPublicId(group.avatar);
+        if (groupAvatarId) {
+          groupCleanup.push(
+            cloudinary.uploader.destroy(groupAvatarId, {
+              resource_type: "image",
+              invalidate: true,
+            })
+          );
+        }
+        for (const gMsg of groupMsgs) {
+          if (gMsg.image) {
+            const imgId = extractCloudinaryPublicId(gMsg.image);
+            if (imgId) {
+              groupCleanup.push(
+                cloudinary.uploader.destroy(imgId, {
+                  resource_type: "image",
+                  invalidate: true,
+                })
+              );
+            }
+          }
+          if (gMsg.audio) {
+            const audId = extractCloudinaryPublicId(gMsg.audio);
+            if (audId) {
+              groupCleanup.push(
+                cloudinary.uploader.destroy(audId, {
+                  resource_type: "video",
+                  invalidate: true,
+                })
+              );
+            }
+          }
+        }
+        if (groupCleanup.length > 0) {
+          await Promise.allSettled(groupCleanup);
+        }
+        await Promise.all([
+          Message.deleteMany({ groupId: group._id }),
+          Group.findByIdAndDelete(group._id),
+        ]);
+      } else {
+        group.members = remaining;
+        if (group.admin.toString() === userIdStr) {
+          group.admin = remaining[0];
+        }
+        await group.save();
+        const populated = await Group.findById(group._id)
+          .populate("admin", "username email profilePicture")
+          .populate("members", "username email profilePicture");
+        io.to(roomName).emit("groupUpdated", populated);
+      }
+    }
+
+    // 3. Clean up all MongoDB collections referencing this user
     if (deletedMessageIds.length > 0) {
       await Message.updateMany(
         { replyTo: { $in: deletedMessageIds } },
@@ -626,6 +695,7 @@ export const deleteAccount = async (req, res) => {
           $pull: {
             reactions: { userId: userID },
             deletedFor: userID,
+            readBy: userID,
           },
         }
       ),
@@ -643,10 +713,66 @@ export const deleteAccount = async (req, res) => {
       ),
     ]);
 
-    // 3. Delete the user document itself
+    // 4. Delete the user document itself
     await User.findByIdAndDelete(userID);
 
-    // 4. Notify all connected clients and disconnect the deleted user's socket
+    // 5. Sweep any orphaned direct messages or requests
+    const remainingUserIds = await User.distinct("_id");
+    const orphanedMessages = await Message.find({
+      groupId: null,
+      $or: [
+        { senderId: { $nin: remainingUserIds } },
+        { receiverId: { $nin: remainingUserIds } },
+      ],
+    }).select("_id image audio");
+
+    if (orphanedMessages.length > 0) {
+      const orphanCloudinaryTasks = [];
+      for (const msg of orphanedMessages) {
+        if (msg.image) {
+          const imgPublicId = extractCloudinaryPublicId(msg.image);
+          if (imgPublicId) {
+            orphanCloudinaryTasks.push(
+              cloudinary.uploader.destroy(imgPublicId, {
+                resource_type: "image",
+                invalidate: true,
+              })
+            );
+          }
+        }
+        if (msg.audio) {
+          const audioPublicId = extractCloudinaryPublicId(msg.audio);
+          if (audioPublicId) {
+            orphanCloudinaryTasks.push(
+              cloudinary.uploader.destroy(audioPublicId, {
+                resource_type: "video",
+                invalidate: true,
+              })
+            );
+          }
+        }
+      }
+
+      if (orphanCloudinaryTasks.length > 0) {
+        await Promise.allSettled(orphanCloudinaryTasks);
+      }
+
+      const orphanIds = orphanedMessages.map((m) => m._id);
+      await Message.updateMany(
+        { replyTo: { $in: orphanIds } },
+        { $set: { replyTo: null } }
+      );
+      await Message.deleteMany({ _id: { $in: orphanIds } });
+    }
+
+    await FriendRequest.deleteMany({
+      $or: [
+        { senderId: { $nin: remainingUserIds } },
+        { receiverId: { $nin: remainingUserIds } },
+      ],
+    });
+
+    // 6. Notify all connected clients and disconnect the deleted user's socket
     io.emit("userAccountDeleted", { userId: userIdStr });
 
     const userSocketId = getReceiverSocketId(userIdStr);
@@ -657,7 +783,6 @@ export const deleteAccount = async (req, res) => {
       }
     }
 
-    // 5. Clear authentication cookie
     res.cookie("token", "", {
       httpOnly: true,
       expires: new Date(0),

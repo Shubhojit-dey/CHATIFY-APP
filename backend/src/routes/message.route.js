@@ -3,6 +3,8 @@ import {
   getAllContacts,
   getMessagesByUserId,
   sendMessage,
+  editMessage,
+  togglePinMessage,
   getChatPartners,
   markMessagesAsRead,
   reactToMessage,
@@ -20,6 +22,8 @@ router.get("/chats", getChatPartners);
 router.get("/:id", getMessagesByUserId);
 
 router.post("/send/:id", sendMessage);
+router.put("/edit/:messageId", editMessage);
+router.put("/pin/:messageId", togglePinMessage);
 router.put("/read/:id", markMessagesAsRead);
 router.post("/react/:messageId", reactToMessage);
 router.delete("/:messageId", deleteMessage);

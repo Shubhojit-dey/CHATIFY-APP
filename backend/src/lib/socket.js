@@ -3,6 +3,7 @@ import http from "http";
 import express from "express";
 import "dotenv/config";
 import { socketAuthMiddleware } from "../middleware/socket.auth.middleware.js";
+import Group from "../models/Group.js";
 
 const app = express();
 const server = http.createServer(app);
@@ -24,16 +25,26 @@ export function getReceiverSocketId(userId) {
   return userSocketMap[userId];
 }
 
-io.on("connection", (socket) => {
+io.on("connection", async (socket) => {
   console.log("A user connected:", socket.user.username);
 
   const userId = socket.userId;
   userSocketMap[userId] = socket.id;
 
+  // Join all Socket.io rooms for groups this user belongs to
+  try {
+    const userGroups = await Group.find({ members: userId }).select("_id");
+    userGroups.forEach((group) => {
+      socket.join(`group:${group._id.toString()}`);
+    });
+  } catch (error) {
+    console.error("Error joining user group rooms:", error);
+  }
+
   // Broadcast updated list of online user IDs to all connected clients
   io.emit("getOnlineUsers", Object.keys(userSocketMap));
 
-  // Live typing indicators
+  // 1-on-1 live typing indicators
   socket.on("typing", ({ receiverId }) => {
     const receiverSocketId = getReceiverSocketId(receiverId);
     if (receiverSocketId) {
@@ -46,6 +57,24 @@ io.on("connection", (socket) => {
     if (receiverSocketId) {
       io.to(receiverSocketId).emit("userStopTyping", { senderId: userId });
     }
+  });
+
+  // Group room typing indicators
+  socket.on("groupTyping", ({ groupId }) => {
+    if (!groupId) return;
+    socket.to(`group:${groupId}`).emit("groupUserTyping", {
+      groupId,
+      senderId: userId,
+      senderName: socket.user.username,
+    });
+  });
+
+  socket.on("groupStopTyping", ({ groupId }) => {
+    if (!groupId) return;
+    socket.to(`group:${groupId}`).emit("groupUserStopTyping", {
+      groupId,
+      senderId: userId,
+    });
   });
 
   socket.on("disconnect", () => {
