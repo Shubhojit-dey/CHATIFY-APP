@@ -95,15 +95,23 @@ self.addEventListener("notificationclick", (event) => {
     return;
   }
 
-  const targetUrl = data.url || "/";
+  const targetUrl = new URL(data.url || "/", self.location.origin).href;
 
   event.waitUntil(
     self.clients
       .matchAll({ type: "window", includeUncontrolled: true })
-      .then((clientList) => {
+      .then(async (clientList) => {
         for (const client of clientList) {
           if ("focus" in client) {
-            client.focus();
+            await client.focus();
+            if ("navigate" in client) {
+              try {
+                await client.navigate(targetUrl);
+                return;
+              } catch {
+                // Fallback to postMessage if navigate is restricted
+              }
+            }
             client.postMessage({
               type: "CHATIFY_NOTIFICATION_CLICK",
               data,

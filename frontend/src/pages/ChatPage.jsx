@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { SearchIcon, UsersIcon, XIcon } from "lucide-react";
 import { useChatStore } from "../store/useChatStore";
@@ -23,6 +23,7 @@ function ChatPage() {
     groups,
     allContacts,
     getAllContacts,
+    getMyChatPartners,
     setSelectedUser,
     setSelectedGroup,
     selectedUser,
@@ -35,6 +36,8 @@ function ChatPage() {
   } = useChatStore();
   const { socket } = useAuthStore();
   const [isCreateGroupOpen, setIsCreateGroupOpen] = useState(false);
+  const [pendingTarget, setPendingTarget] = useState(null);
+  const fetchedTargetRef = useRef(null);
   const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
@@ -46,6 +49,7 @@ function ChatPage() {
     subscribeToGlobalEvents();
   }, [socket, subscribeToGlobalEvents]);
 
+  // Capture ?chat=, ?group=, or ?tab=requests when opened from a notification
   useEffect(() => {
     const tabParam = searchParams.get("tab");
     const chatUserId = searchParams.get("chat");
@@ -53,45 +57,26 @@ function ChatPage() {
 
     if (tabParam === "requests") {
       setActiveTab("requests");
+      getFriendOverview();
       setSearchParams({}, { replace: true });
       return;
     }
 
-    if (groupId && groups.length > 0) {
-      const targetGroup = groups.find((g) => g._id === groupId);
-      if (targetGroup) {
-        setActiveTab("chats");
-        setSelectedGroup(targetGroup);
-        setSearchParams({}, { replace: true });
-        return;
-      }
+    if (groupId) {
+      fetchedTargetRef.current = null;
+      setPendingTarget({ type: "group", id: String(groupId) });
+      setSearchParams({}, { replace: true });
+      return;
     }
 
     if (chatUserId) {
-      const targetUser =
-        chats.find((c) => c._id === chatUserId) ||
-        allContacts.find((c) => c._id === chatUserId);
-
-      if (targetUser) {
-        setActiveTab("chats");
-        setSelectedUser(targetUser);
-        setSearchParams({}, { replace: true });
-      } else if (allContacts.length === 0) {
-        getAllContacts();
-      }
+      fetchedTargetRef.current = null;
+      setPendingTarget({ type: "chat", id: String(chatUserId) });
+      setSearchParams({}, { replace: true });
     }
-  }, [
-    searchParams,
-    setSearchParams,
-    setActiveTab,
-    setSelectedUser,
-    setSelectedGroup,
-    chats,
-    groups,
-    allContacts,
-    getAllContacts,
-  ]);
+  }, [searchParams, setSearchParams, setActiveTab, getFriendOverview]);
 
+  // Capture notification clicks when the app is already open in the background
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
 
@@ -103,26 +88,64 @@ function ChatPage() {
         setActiveTab("requests");
         getFriendOverview();
       } else if (groupId) {
-        const targetGroup = useChatStore.getState().groups.find((g) => g._id === groupId);
-        if (targetGroup) {
-          setActiveTab("chats");
-          setSelectedGroup(targetGroup);
-        }
+        fetchedTargetRef.current = null;
+        setPendingTarget({ type: "group", id: String(groupId) });
       } else if (senderId) {
-        const targetUser =
-          useChatStore.getState().chats.find((c) => c._id === senderId) ||
-          useChatStore.getState().allContacts.find((c) => c._id === senderId);
-        if (targetUser) {
-          setActiveTab("chats");
-          setSelectedUser(targetUser);
-        }
+        fetchedTargetRef.current = null;
+        setPendingTarget({ type: "chat", id: String(senderId) });
       }
     };
 
     navigator.serviceWorker.addEventListener("message", handleServiceWorkerMessage);
     return () =>
       navigator.serviceWorker.removeEventListener("message", handleServiceWorkerMessage);
-  }, [setActiveTab, setSelectedUser, setSelectedGroup, getFriendOverview]);
+  }, [setActiveTab, getFriendOverview]);
+
+  // Resolve and open the target chat or group once user/group data is loaded
+  useEffect(() => {
+    if (!pendingTarget) return;
+
+    if (pendingTarget.type === "chat") {
+      const targetUser =
+        chats.find((c) => String(c._id) === pendingTarget.id) ||
+        allContacts.find((c) => String(c._id) === pendingTarget.id);
+
+      if (targetUser) {
+        setActiveTab("chats");
+        setSelectedUser(targetUser);
+        setPendingTarget(null);
+      } else if (fetchedTargetRef.current !== `chat-${pendingTarget.id}`) {
+        fetchedTargetRef.current = `chat-${pendingTarget.id}`;
+        getAllContacts();
+        getMyChatPartners();
+      }
+      return;
+    }
+
+    if (pendingTarget.type === "group") {
+      const targetGroup = groups.find((g) => String(g._id) === pendingTarget.id);
+
+      if (targetGroup) {
+        setActiveTab("chats");
+        setSelectedGroup(targetGroup);
+        setPendingTarget(null);
+      } else if (fetchedTargetRef.current !== `group-${pendingTarget.id}`) {
+        fetchedTargetRef.current = `group-${pendingTarget.id}`;
+        getMyGroups();
+      }
+    }
+  }, [
+    pendingTarget,
+    chats,
+    allContacts,
+    groups,
+    setActiveTab,
+    setSelectedUser,
+    setSelectedGroup,
+    getAllContacts,
+    getMyChatPartners,
+    getMyGroups,
+  ]);
 
   const hasActiveConversation = Boolean(selectedUser || selectedGroup);
 
