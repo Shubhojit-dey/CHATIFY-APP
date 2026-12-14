@@ -25,10 +25,15 @@ self.addEventListener("push", (event) => {
     requestId: payload.requestId || null,
   };
 
+  const resolvedIcon =
+    payload.icon && payload.icon !== "/avatar.png"
+      ? payload.icon
+      : "/App_logo.jpeg";
+
   const options = {
     body: payload.body || "You have a new notification",
-    icon: payload.icon || "/avatar.png",
-    badge: "/favicon.svg",
+    icon: resolvedIcon,
+    badge: "/App_logo.jpeg",
     tag: payload.tag || "chatify-notification",
     renotify: true,
     vibrate: [200, 100, 200],
@@ -84,8 +89,8 @@ self.addEventListener("notificationclick", (event) => {
           if (res.ok && action === "accept") {
             return self.registration.showNotification("Conversation Accepted", {
               body: "Tap to start chatting now",
-              icon: "/avatar.png",
-              badge: "/favicon.svg",
+              icon: "/App_logo.jpeg",
+              badge: "/App_logo.jpeg",
               data: { url: data.senderId ? `/?chat=${data.senderId}` : "/" },
             });
           }
