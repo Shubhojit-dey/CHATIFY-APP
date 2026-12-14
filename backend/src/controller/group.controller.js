@@ -3,6 +3,15 @@ import Message from "../models/Message.js";
 import User from "../models/User.js";
 import cloudinary from "../lib/cloudinary.js";
 import { getReceiverSocketId, io } from "../lib/socket.js";
+import { sendPushNotificationToUser } from "../lib/webPush.js";
+
+const ALLOWED_STICKER_PREFIX = "https://cdn.jsdelivr.net/gh/twitter/twemoji@";
+
+const sanitizeSticker = (sticker) => {
+  if (typeof sticker !== "string") return "";
+  const trimmed = sticker.trim();
+  return trimmed.startsWith(ALLOWED_STICKER_PREFIX) ? trimmed : "";
+};
 
 const extractCloudinaryPublicId = (url) => {
   if (!url || typeof url !== "string" || !url.includes("res.cloudinary.com")) {
@@ -28,6 +37,38 @@ const extractCloudinaryPublicId = (url) => {
     return pathAfterUpload || null;
   } catch {
     return null;
+  }
+};
+
+const destroyMessageMedia = async (msg) => {
+  const tasks = [];
+  if (msg.image) {
+    const imgId = extractCloudinaryPublicId(msg.image);
+    if (imgId) {
+      tasks.push(
+        cloudinary.uploader.destroy(imgId, { resource_type: "image", invalidate: true })
+      );
+    }
+  }
+  if (msg.audio) {
+    const audioId = extractCloudinaryPublicId(msg.audio);
+    if (audioId) {
+      tasks.push(
+        cloudinary.uploader.destroy(audioId, { resource_type: "video", invalidate: true })
+      );
+    }
+  }
+  if (msg.fileUrl) {
+    const fileId = extractCloudinaryPublicId(msg.fileUrl);
+    if (fileId) {
+      const resType = (msg.fileType || "").startsWith("video/") ? "video" : "raw";
+      tasks.push(
+        cloudinary.uploader.destroy(fileId, { resource_type: resType, invalidate: true })
+      );
+    }
+  }
+  if (tasks.length > 0) {
+    await Promise.allSettled(tasks);
   }
 };
 
@@ -83,7 +124,6 @@ export const createGroup = async (req, res) => {
     const populatedGroup = await populateGroup(Group.findById(createdGroup._id));
     const roomName = `group:${createdGroup._id.toString()}`;
 
-    // Join all online members into the Socket.io room
     validMemberIds.forEach((memberId) => {
       const socketId = getReceiverSocketId(memberId.toString());
       if (socketId) {
@@ -146,6 +186,10 @@ export const getMyGroups = async (req, res) => {
                 text: lastMessage.text,
                 image: lastMessage.image,
                 audio: lastMessage.audio,
+                fileUrl: lastMessage.fileUrl,
+                fileName: lastMessage.fileName,
+                fileType: lastMessage.fileType,
+                sticker: lastMessage.sticker,
                 senderId: lastMessage.senderId?._id || lastMessage.senderId,
                 senderName: lastMessage.senderId?.username || "Member",
                 createdAt: lastMessage.createdAt,
@@ -203,7 +247,8 @@ export const getGroupMessages = async (req, res) => {
       .populate("senderId", "username profilePicture")
       .populate({
         path: "replyTo",
-        select: "text image audio senderId isDeletedForEveryone",
+        select:
+          "text image audio fileUrl fileName fileType sticker senderId isDeletedForEveryone",
         populate: { path: "senderId", select: "username" },
       })
       .sort({ createdAt: 1 });
@@ -234,14 +279,17 @@ export const getGroupMessages = async (req, res) => {
 export const sendGroupMessage = async (req, res) => {
   try {
     const { groupId } = req.params;
-    const { text, image, audio, audioDuration, replyTo } = req.body;
+    const { text, image, audio, audioDuration, file, sticker, replyTo } = req.body;
     const myId = req.user._id;
 
-    if ((typeof text !== "string" || !text.trim()) && !image && !audio) {
+    const cleanSticker = sanitizeSticker(sticker);
+    const trimmedText = typeof text === "string" ? text.trim() : "";
+
+    if (!trimmedText && !image && !audio && !file?.data && !cleanSticker) {
       return res.status(400).json({ error: "Message cannot be empty" });
     }
 
-    const group = await Group.findById(groupId).select("members");
+    const group = await Group.findById(groupId).select("name avatar members");
     if (!group) {
       return res.status(404).json({ error: "Group not found" });
     }
@@ -253,6 +301,10 @@ export const sendGroupMessage = async (req, res) => {
 
     let imageUrl = "";
     let audioUrl = "";
+    let fileUrl = "";
+    let fileName = "";
+    let fileType = "";
+    let fileSize = 0;
 
     if (image) {
       const uploadResponse = await cloudinary.uploader.upload(image);
@@ -266,13 +318,44 @@ export const sendGroupMessage = async (req, res) => {
       audioUrl = audioUpload.secure_url;
     }
 
+    if (file?.data) {
+      const mime = file.type || "application/octet-stream";
+      fileName = file.name || "attachment";
+      fileType = mime;
+      fileSize = Number(file.size) || 0;
+
+      if (mime.startsWith("image/")) {
+        const uploadResponse = await cloudinary.uploader.upload(file.data, {
+          resource_type: "image",
+        });
+        imageUrl = uploadResponse.secure_url;
+      } else if (mime.startsWith("video/")) {
+        const uploadResponse = await cloudinary.uploader.upload(file.data, {
+          resource_type: "video",
+        });
+        fileUrl = uploadResponse.secure_url;
+      } else {
+        const uploadResponse = await cloudinary.uploader.upload(file.data, {
+          resource_type: "raw",
+          use_filename: true,
+          unique_filename: true,
+        });
+        fileUrl = uploadResponse.secure_url;
+      }
+    }
+
     const newMessage = await Message.create({
       senderId: myId,
       groupId,
-      text: typeof text === "string" ? text.trim() : "",
+      text: trimmedText,
       image: imageUrl,
       audio: audioUrl,
       audioDuration: audioDuration || 0,
+      fileUrl,
+      fileName,
+      fileType,
+      fileSize,
+      sticker: cleanSticker,
       replyTo: replyTo || null,
       readBy: [myId],
     });
@@ -281,7 +364,8 @@ export const sendGroupMessage = async (req, res) => {
       .populate("senderId", "username profilePicture")
       .populate({
         path: "replyTo",
-        select: "text image audio senderId isDeletedForEveryone",
+        select:
+          "text image audio fileUrl fileName fileType sticker senderId isDeletedForEveryone",
         populate: { path: "senderId", select: "username" },
       });
 
@@ -293,6 +377,34 @@ export const sendGroupMessage = async (req, res) => {
     } else {
       io.to(roomName).emit("newGroupMessage", populatedMessage);
     }
+
+    const previewText = trimmedText
+      ? trimmedText
+      : cleanSticker
+      ? "💟 Sent a sticker"
+      : imageUrl
+      ? "📷 Sent a photo"
+      : audioUrl
+      ? "🎤 Sent a voice message"
+      : fileUrl
+      ? `📎 ${fileName || "Sent a file"}`
+      : "New group message";
+
+    const otherMemberIds = group.members
+      .map((id) => id.toString())
+      .filter((id) => id !== myId.toString());
+
+    otherMemberIds.forEach((memberId) => {
+      sendPushNotificationToUser(memberId, {
+        type: "group_message",
+        title: `${group.name}`,
+        body: `${req.user.username}: ${previewText}`,
+        icon: group.avatar || req.user.profilePicture || "/avatar.png",
+        tag: `group-${groupId}`,
+        groupId,
+        url: `/?group=${groupId}`,
+      });
+    });
 
     return res.status(201).json({
       message: populatedMessage,
@@ -507,37 +619,16 @@ export const leaveGroup = async (req, res) => {
     }
 
     if (remainingMembers.length === 0) {
-      const groupMessages = await Message.find({ groupId }).select("image audio");
-      const cleanupTasks = [];
-
+      const groupMessages = await Message.find({ groupId }).select("image audio fileUrl fileType");
       const avatarId = extractCloudinaryPublicId(group.avatar);
       if (avatarId) {
-        cleanupTasks.push(
-          cloudinary.uploader.destroy(avatarId, { resource_type: "image", invalidate: true })
-        );
+        await cloudinary.uploader
+          .destroy(avatarId, { resource_type: "image", invalidate: true })
+          .catch(() => {});
       }
 
       for (const msg of groupMessages) {
-        if (msg.image) {
-          const imgId = extractCloudinaryPublicId(msg.image);
-          if (imgId) {
-            cleanupTasks.push(
-              cloudinary.uploader.destroy(imgId, { resource_type: "image", invalidate: true })
-            );
-          }
-        }
-        if (msg.audio) {
-          const audioId = extractCloudinaryPublicId(msg.audio);
-          if (audioId) {
-            cleanupTasks.push(
-              cloudinary.uploader.destroy(audioId, { resource_type: "video", invalidate: true })
-            );
-          }
-        }
-      }
-
-      if (cleanupTasks.length > 0) {
-        await Promise.allSettled(cleanupTasks);
+        await destroyMessageMedia(msg);
       }
 
       await Promise.all([
@@ -583,37 +674,17 @@ export const deleteGroup = async (req, res) => {
       return res.status(403).json({ error: "Only the group admin can delete this group" });
     }
 
-    const groupMessages = await Message.find({ groupId }).select("image audio");
-    const cleanupTasks = [];
+    const groupMessages = await Message.find({ groupId }).select("image audio fileUrl fileType");
 
     const avatarId = extractCloudinaryPublicId(group.avatar);
     if (avatarId) {
-      cleanupTasks.push(
-        cloudinary.uploader.destroy(avatarId, { resource_type: "image", invalidate: true })
-      );
+      await cloudinary.uploader
+        .destroy(avatarId, { resource_type: "image", invalidate: true })
+        .catch(() => {});
     }
 
     for (const msg of groupMessages) {
-      if (msg.image) {
-        const imgId = extractCloudinaryPublicId(msg.image);
-        if (imgId) {
-          cleanupTasks.push(
-            cloudinary.uploader.destroy(imgId, { resource_type: "image", invalidate: true })
-          );
-        }
-      }
-      if (msg.audio) {
-        const audioId = extractCloudinaryPublicId(msg.audio);
-        if (audioId) {
-          cleanupTasks.push(
-            cloudinary.uploader.destroy(audioId, { resource_type: "video", invalidate: true })
-          );
-        }
-      }
-    }
-
-    if (cleanupTasks.length > 0) {
-      await Promise.allSettled(cleanupTasks);
+      await destroyMessageMedia(msg);
     }
 
     const roomName = `group:${groupId}`;

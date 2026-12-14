@@ -6,6 +6,7 @@ import authRoutes from "./routes/auth.route.js";
 import messageRoutes from "./routes/message.route.js";
 import friendRoutes from "./routes/friend.route.js";
 import groupRoutes from "./routes/group.route.js";
+import notificationRoutes from "./routes/notification.route.js";
 import connectDB from "./lib/db.js";
 import cookieParser from "cookie-parser";
 import cors from "cors";
@@ -20,7 +21,7 @@ const PORT = process.env.PORT || 3000;
 
 app.set("trust proxy", 1);
 
-app.use(express.json({ limit: "15mb" }));
+app.use(express.json({ limit: "25mb" }));
 app.use(cookieParser());
 app.use(
   cors({
@@ -33,9 +34,16 @@ app.use("/api/auth", authRoutes);
 app.use("/api/messages", messageRoutes);
 app.use("/api/friends", friendRoutes);
 app.use("/api/groups", groupRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 if (process.env.NODE_ENV === "production") {
   const frontendDistPath = path.join(__dirname, "../../frontend/dist");
+
+  app.get("/sw.js", (req, res) => {
+    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    res.sendFile(path.join(frontendDistPath, "sw.js"));
+  });
+
   app.use(express.static(frontendDistPath));
 
   app.get("/{*splat}", (req, res) => {

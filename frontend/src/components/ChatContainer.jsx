@@ -2,6 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   CheckCheck,
+  DownloadIcon,
+  FileIcon,
+  FileTextIcon,
+  FilmIcon,
+  MusicIcon,
   PencilIcon,
   PinIcon,
   ReplyIcon,
@@ -28,6 +33,35 @@ const QUICK_EMOJIS = ["❤️", "😂", "😮", "😢", "🙏", "👍"];
 
 const getMessageSenderId = (msg) =>
   typeof msg?.senderId === "object" ? msg.senderId?._id : msg?.senderId;
+
+const formatFileSize = (bytes = 0) => {
+  if (!bytes) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+const getFileCategoryIcon = (fileType = "", fileName = "") => {
+  const lowerType = fileType.toLowerCase();
+  const lowerName = fileName.toLowerCase();
+
+  if (lowerType.startsWith("video/") || /\.(mp4|webm|mov|mkv)$/.test(lowerName)) {
+    return <FilmIcon className="size-5" />;
+  }
+  if (lowerType.startsWith("audio/") || /\.(mp3|wav|ogg|m4a)$/.test(lowerName)) {
+    return <MusicIcon className="size-5" />;
+  }
+  if (
+    lowerType.includes("pdf") ||
+    lowerType.includes("word") ||
+    lowerType.includes("document") ||
+    lowerType.includes("text") ||
+    /\.(pdf|doc|docx|txt|xls|xlsx|ppt|pptx|csv)$/.test(lowerName)
+  ) {
+    return <FileTextIcon className="size-5" />;
+  }
+  return <FileIcon className="size-5" />;
+};
 
 function ChatContainer() {
   const {
@@ -61,6 +95,7 @@ function ChatContainer() {
   const messageEndRef = useRef(null);
   const messageRefs = useRef({});
   const [activeEmojiPickerId, setActiveEmojiPickerId] = useState(null);
+  const [selectedActionMsgId, setSelectedActionMsgId] = useState(null);
   const [deleteTargetMsg, setDeleteTargetMsg] = useState(null);
   const [activePinIndex, setActivePinIndex] = useState(0);
   const [highlightedMsgId, setHighlightedMsgId] = useState(null);
@@ -97,6 +132,8 @@ function ChatContainer() {
 
   useEffect(() => {
     setActivePinIndex(0);
+    setSelectedActionMsgId(null);
+    setActiveEmojiPickerId(null);
   }, [activeConversationId, pinnedMessages.length]);
 
   useEffect(() => {
@@ -184,7 +221,7 @@ function ChatContainer() {
       {activePinnedMsg && (
         <div
           onClick={handleCyclePinned}
-          className="bg-slate-800/80 border-b border-slate-700/60 px-4 sm:px-6 py-2 flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-800 transition"
+          className="bg-slate-800/80 border-b border-slate-700/60 px-3 sm:px-6 py-2 flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-800 transition"
           title={
             pinnedMessages.length > 1
               ? "Click to jump & cycle pinned messages"
@@ -203,17 +240,21 @@ function ChatContainer() {
                   {pinnedMessages.length > 1 &&
                     ` (${(activePinIndex % pinnedMessages.length) + 1}/${pinnedMessages.length})`}
                 </span>
-                <span className="text-[11px] text-slate-400">
+                <span className="text-[11px] text-slate-400 truncate">
                   • {getSenderDisplayName(activePinnedMsg)}
                 </span>
               </div>
 
-              <p className="text-xs text-slate-200 truncate max-w-md">
+              <p className="text-xs text-slate-200 truncate max-w-xs sm:max-w-md">
                 {activePinnedMsg.text ||
-                  (activePinnedMsg.image
+                  (activePinnedMsg.sticker
+                    ? "💟 Sticker"
+                    : activePinnedMsg.image
                     ? "📷 Photo"
                     : activePinnedMsg.audio
                     ? "🎤 Voice message"
+                    : activePinnedMsg.fileName
+                    ? `📎 ${activePinnedMsg.fileName}`
                     : "Pinned message")}
               </p>
             </div>
@@ -237,19 +278,33 @@ function ChatContainer() {
 
       {/* MAIN MESSAGES OR REQUEST GATE AREA */}
       <div
-        className="flex-1 px-4 sm:px-6 overflow-y-auto py-6 relative"
-        onClick={() => setActiveEmojiPickerId(null)}
+        className="flex-1 px-3 sm:px-6 overflow-y-auto py-4 sm:py-6 relative"
+        onClick={() => {
+          setActiveEmojiPickerId(null);
+          setSelectedActionMsgId(null);
+        }}
       >
         {isMessagesLoading ? (
           <MessagesLoadingSkeleton />
         ) : messages.length > 0 ? (
-          <div className="max-w-3xl mx-auto space-y-4">
+          <div className="max-w-3xl mx-auto space-y-3.5 sm:space-y-4">
             {messages.map((msg) => {
               const senderId = getMessageSenderId(msg);
               const isMine = senderId?.toString() === authUser?._id?.toString();
               const groupedReactions = groupReactions(msg.reactions);
               const isHighlighted = highlightedMsgId === msg._id;
               const senderObj = typeof msg.senderId === "object" ? msg.senderId : null;
+              const isStickerOnly =
+                Boolean(msg.sticker) &&
+                !msg.text &&
+                !msg.image &&
+                !msg.audio &&
+                !msg.fileUrl &&
+                !msg.isDeletedForEveryone;
+              const isVideoFile =
+                Boolean(msg.fileUrl) && (msg.fileType || "").startsWith("video/");
+              const isActionsVisible =
+                selectedActionMsgId === msg._id || activeEmojiPickerId === msg._id;
 
               return (
                 <div
@@ -257,39 +312,438 @@ function ChatContainer() {
                   ref={(el) => {
                     if (el) messageRefs.current[msg._id] = el;
                   }}
-                  className={`group flex w-full items-end gap-2 ${
-                    isMine ? "justify-end" : "justify-start"
+                  className={`group flex flex-col w-full ${
+                    isMine ? "items-end" : "items-start"
                   }`}
                 >
-                  {/* SENDER AVATAR IN GROUP CHATS */}
-                  {isGroupChat && !isMine && (
-                    <div className="size-7 rounded-full bg-slate-700/70 flex items-center justify-center overflow-hidden shrink-0 mb-1">
-                      {senderObj?.profilePicture ? (
-                        <img
-                          src={senderObj.profilePicture}
-                          alt={senderObj.username}
-                          className="size-full object-cover"
-                        />
+                  <div
+                    className={`flex w-full items-end gap-1.5 sm:gap-2 ${
+                      isMine ? "justify-end" : "justify-start"
+                    }`}
+                  >
+                    {/* SENDER AVATAR IN GROUP CHATS */}
+                    {isGroupChat && !isMine && (
+                      <div className="size-7 rounded-full bg-slate-700/70 flex items-center justify-center overflow-hidden shrink-0 mb-1">
+                        {senderObj?.profilePicture ? (
+                          <img
+                            src={senderObj.profilePicture}
+                            alt={senderObj.username}
+                            className="size-full object-cover"
+                          />
+                        ) : (
+                          <UserIcon className="size-3.5 text-slate-300" />
+                        )}
+                      </div>
+                    )}
+
+                    {/* DESKTOP HOVER ACTION BUTTONS (LEFT SIDE FOR MY MESSAGES) */}
+                    {isMine && !msg.isOptimistic && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="hidden sm:flex opacity-0 group-hover:opacity-100 transition-opacity items-center gap-1 shrink-0 self-center"
+                      >
+                        {!msg.isDeletedForEveryone && canInteract && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setActiveEmojiPickerId(
+                                  activeEmojiPickerId === msg._id ? null : msg._id
+                                )
+                              }
+                              className="p-1.5 rounded-full bg-slate-800/90 text-slate-400 hover:text-cyan-400 cursor-pointer"
+                              title="React"
+                            >
+                              <SmilePlusIcon className="size-4" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setReplyingTo(msg)}
+                              className="p-1.5 rounded-full bg-slate-800/90 text-slate-400 hover:text-cyan-400 cursor-pointer"
+                              title="Reply"
+                            >
+                              <ReplyIcon className="size-4" />
+                            </button>
+
+                            {msg.text && (
+                              <button
+                                type="button"
+                                onClick={() => setEditingMessage(msg)}
+                                className="p-1.5 rounded-full bg-slate-800/90 text-slate-400 hover:text-amber-400 cursor-pointer"
+                                title="Edit"
+                              >
+                                <PencilIcon className="size-4" />
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => togglePinMessage(msg._id)}
+                              className={`p-1.5 rounded-full bg-slate-800/90 transition cursor-pointer ${
+                                msg.isPinned
+                                  ? "text-cyan-400"
+                                  : "text-slate-400 hover:text-cyan-400"
+                              }`}
+                              title={msg.isPinned ? "Unpin" : "Pin"}
+                            >
+                              <PinIcon className="size-4" />
+                            </button>
+                          </>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTargetMsg(msg)}
+                          className="p-1.5 rounded-full bg-slate-800/90 text-slate-400 hover:text-red-400 cursor-pointer"
+                          title="Delete"
+                        >
+                          <Trash2Icon className="size-4" />
+                        </button>
+                      </div>
+                    )}
+
+                    {/* MESSAGE BUBBLE (OR TRANSPARENT STICKER CONTAINER) */}
+                    <div
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!msg.isOptimistic) {
+                          setSelectedActionMsgId((prev) =>
+                            prev === msg._id ? null : msg._id
+                          );
+                        }
+                      }}
+                      className={`relative max-w-[82%] sm:max-w-[68%] transition-all duration-300 ${
+                        isStickerOnly
+                          ? "px-1 py-1 bg-transparent"
+                          : `px-3.5 sm:px-4 py-2.5 shadow-md ${
+                              isMine
+                                ? "rounded-2xl rounded-br-sm"
+                                : "rounded-2xl rounded-bl-sm"
+                            } ${
+                              msg.isDeletedForEveryone
+                                ? "bg-slate-800/60 text-slate-400 border border-slate-700/60 italic"
+                                : isMine
+                                ? "bg-cyan-600 text-white"
+                                : "bg-slate-800 text-slate-200"
+                            }`
+                      } ${isHighlighted ? "ring-2 ring-cyan-400 scale-[1.01]" : ""}`}
+                    >
+                      {/* FLOATING EMOJI PICKER */}
+                      {activeEmojiPickerId === msg._id && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className={`absolute -top-11 ${
+                            isMine ? "right-0" : "left-0"
+                          } z-20 flex items-center gap-1 bg-slate-800 border border-slate-700 rounded-full px-2.5 py-1.5 shadow-xl`}
+                        >
+                          {QUICK_EMOJIS.map((emoji) => (
+                            <button
+                              key={emoji}
+                              type="button"
+                              onClick={() => {
+                                reactToMessage(msg._id, emoji);
+                                setActiveEmojiPickerId(null);
+                                setSelectedActionMsgId(null);
+                              }}
+                              className="text-base hover:scale-125 transition-transform px-1 cursor-pointer"
+                            >
+                              {emoji}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* SENDER NAME TAG FOR INCOMING GROUP MESSAGES */}
+                      {isGroupChat && !isMine && !msg.isDeletedForEveryone && (
+                        <p className="text-[11px] font-semibold text-cyan-400 mb-1">
+                          {senderObj?.username || "Member"}
+                        </p>
+                      )}
+
+                      {msg.isDeletedForEveryone ? (
+                        <div className="flex items-center gap-2 text-sm py-0.5">
+                          <BanIcon className="size-4 shrink-0" />
+                          <span>
+                            {isMine ? "You deleted this message" : "This message was deleted"}
+                          </span>
+                        </div>
                       ) : (
-                        <UserIcon className="size-3.5 text-slate-300" />
+                        <>
+                          {/* QUOTED REPLY PREVIEW */}
+                          {msg.replyTo && (
+                            <div
+                              className={`mb-2 px-3 py-1.5 rounded-lg border-l-4 text-xs ${
+                                isMine
+                                  ? "bg-cyan-700/60 border-cyan-200 text-cyan-50"
+                                  : "bg-slate-900/70 border-cyan-400 text-slate-300"
+                              }`}
+                            >
+                              <p className="font-semibold text-[11px] mb-0.5">
+                                {getSenderDisplayName(msg.replyTo)}
+                              </p>
+                              {msg.replyTo.isDeletedForEveryone ? (
+                                <p className="italic opacity-75">This message was deleted</p>
+                              ) : msg.replyTo.text ? (
+                                <p className="line-clamp-2 break-words">{msg.replyTo.text}</p>
+                              ) : msg.replyTo.sticker ? (
+                                <span className="opacity-85">💟 Sticker</span>
+                              ) : msg.replyTo.image ? (
+                                <span className="flex items-center gap-1 opacity-85">
+                                  <ImageIcon className="size-3.5" /> Photo
+                                </span>
+                              ) : msg.replyTo.audio ? (
+                                <span className="flex items-center gap-1 opacity-85">
+                                  <MicIcon className="size-3.5" /> Voice message
+                                </span>
+                              ) : msg.replyTo.fileName ? (
+                                <span className="flex items-center gap-1 opacity-85">
+                                  <FileTextIcon className="size-3.5" /> {msg.replyTo.fileName}
+                                </span>
+                              ) : null}
+                            </div>
+                          )}
+
+                          {/* STICKER ATTACHMENT */}
+                          {msg.sticker && (
+                            <img
+                              src={msg.sticker}
+                              alt="Sticker"
+                              className="size-28 sm:size-32 object-contain select-none"
+                            />
+                          )}
+
+                          {/* IMAGE ATTACHMENT */}
+                          {msg.image && (
+                            <img
+                              src={msg.image}
+                              alt="Shared"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setLightboxImage(msg.image);
+                              }}
+                              className="rounded-lg max-h-60 w-auto object-cover cursor-zoom-in hover:opacity-95 transition"
+                            />
+                          )}
+
+                          {/* VIDEO OR ANY FILE ATTACHMENT */}
+                          {msg.fileUrl &&
+                            (isVideoFile ? (
+                              <video
+                                src={msg.fileUrl}
+                                controls
+                                playsInline
+                                onClick={(e) => e.stopPropagation()}
+                                className="rounded-lg max-h-64 w-full max-w-xs bg-black"
+                              />
+                            ) : (
+                              <a
+                                href={msg.fileUrl}
+                                download={msg.fileName || "file"}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className={`flex items-center gap-3 p-2.5 rounded-xl border transition ${
+                                  isMine
+                                    ? "bg-cyan-700/50 hover:bg-cyan-700/70 border-cyan-400/30 text-white"
+                                    : "bg-slate-900/70 hover:bg-slate-900 border-slate-700 text-slate-200"
+                                }`}
+                              >
+                                <div
+                                  className={`p-2 rounded-lg shrink-0 ${
+                                    isMine
+                                      ? "bg-white/15 text-white"
+                                      : "bg-cyan-500/15 text-cyan-400"
+                                  }`}
+                                >
+                                  {getFileCategoryIcon(msg.fileType, msg.fileName)}
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-xs sm:text-sm font-medium truncate max-w-[170px] sm:max-w-[220px]">
+                                    {msg.fileName || "Download File"}
+                                  </p>
+                                  {msg.fileSize > 0 && (
+                                    <p
+                                      className={`text-[11px] ${
+                                        isMine ? "text-cyan-100/80" : "text-slate-400"
+                                      }`}
+                                    >
+                                      {formatFileSize(msg.fileSize)}
+                                    </p>
+                                  )}
+                                </div>
+                                <DownloadIcon className="size-4 shrink-0 opacity-85" />
+                              </a>
+                            ))}
+
+                          {/* CUSTOM VOICE NOTE PLAYER */}
+                          {msg.audio && (
+                            <VoiceMessagePlayer
+                              src={msg.audio}
+                              duration={msg.audioDuration}
+                              isMine={isMine}
+                            />
+                          )}
+
+                          {/* TEXT CONTENT */}
+                          {msg.text && (
+                            <p
+                              className={`${
+                                msg.image || msg.audio || msg.fileUrl || msg.sticker
+                                  ? "mt-2"
+                                  : ""
+                              } text-sm sm:text-[15px] whitespace-pre-wrap break-words leading-relaxed`}
+                            >
+                              {msg.text}
+                            </p>
+                          )}
+
+                          {/* PIN INDICATOR + EDITED TAG + TIMESTAMP + READ RECEIPT TICKS */}
+                          <div
+                            className={`text-[11px] mt-1 flex items-center justify-end gap-1.5 ${
+                              isStickerOnly
+                                ? "text-slate-400 bg-slate-800/70 px-2 py-0.5 rounded-full w-fit ml-auto"
+                                : "opacity-80"
+                            }`}
+                          >
+                            {msg.isPinned && (
+                              <PinIcon
+                                className="size-3 text-cyan-300 shrink-0"
+                                title="Pinned message"
+                              />
+                            )}
+
+                            {msg.isEdited && (
+                              <span className="italic text-[10px] opacity-85">edited</span>
+                            )}
+
+                            <span>
+                              {new Date(msg.createdAt).toLocaleTimeString(undefined, {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+
+                            {isMine &&
+                              !isGroupChat &&
+                              (msg.isRead ? (
+                                <CheckCheck
+                                  className="size-4 text-sky-300"
+                                  strokeWidth={2.5}
+                                  title="Read"
+                                />
+                              ) : (
+                                <Check
+                                  className="size-3.5 text-slate-300/75"
+                                  title="Sent"
+                                />
+                              ))}
+                          </div>
+                        </>
+                      )}
+
+                      {/* EMOJI REACTIONS BAR */}
+                      {groupedReactions.length > 0 && !msg.isDeletedForEveryone && (
+                        <div
+                          className={`flex flex-wrap gap-1 mt-1.5 ${
+                            isMine ? "justify-end" : "justify-start"
+                          }`}
+                        >
+                          {groupedReactions.map((r) => (
+                            <button
+                              key={r.emoji}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                reactToMessage(msg._id, r.emoji);
+                              }}
+                              className={`text-xs px-2 py-0.5 rounded-full border flex items-center gap-1 transition cursor-pointer ${
+                                r.userReacted
+                                  ? "bg-cyan-500/30 border-cyan-300 text-white"
+                                  : "bg-slate-900/70 border-slate-700 text-slate-200 hover:bg-slate-900"
+                              }`}
+                            >
+                              <span>{r.emoji}</span>
+                              {r.count > 1 && <span className="text-[10px]">{r.count}</span>}
+                            </button>
+                          ))}
+                        </div>
                       )}
                     </div>
-                  )}
 
-                  {/* HOVER ACTION BUTTONS (LEFT SIDE FOR MY MESSAGES) */}
-                  {isMine && !msg.isOptimistic && (
-                    <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 shrink-0 self-center">
+                    {/* DESKTOP HOVER ACTION BUTTONS (RIGHT SIDE FOR RECEIVED MESSAGES) */}
+                    {!isMine && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="hidden sm:flex opacity-0 group-hover:opacity-100 transition-opacity items-center gap-1 shrink-0 self-center"
+                      >
+                        {!msg.isDeletedForEveryone && canInteract && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setActiveEmojiPickerId(
+                                  activeEmojiPickerId === msg._id ? null : msg._id
+                                )
+                              }
+                              className="p-1.5 rounded-full bg-slate-800/90 text-slate-400 hover:text-cyan-400 cursor-pointer"
+                              title="React"
+                            >
+                              <SmilePlusIcon className="size-4" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setReplyingTo(msg)}
+                              className="p-1.5 rounded-full bg-slate-800/90 text-slate-400 hover:text-cyan-400 cursor-pointer"
+                              title="Reply"
+                            >
+                              <ReplyIcon className="size-4" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => togglePinMessage(msg._id)}
+                              className={`p-1.5 rounded-full bg-slate-800/90 transition cursor-pointer ${
+                                msg.isPinned
+                                  ? "text-cyan-400"
+                                  : "text-slate-400 hover:text-cyan-400"
+                              }`}
+                              title={msg.isPinned ? "Unpin" : "Pin"}
+                            >
+                              <PinIcon className="size-4" />
+                            </button>
+                          </>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTargetMsg(msg)}
+                          className="p-1.5 rounded-full bg-slate-800/90 text-slate-400 hover:text-red-400 cursor-pointer"
+                          title="Delete"
+                        >
+                          <Trash2Icon className="size-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* MOBILE TAP-TO-REVEAL ACTION BAR */}
+                  {isActionsVisible && !msg.isOptimistic && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="sm:hidden flex items-center gap-1.5 mt-1.5 bg-slate-800/95 border border-slate-700 rounded-full px-2.5 py-1 shadow-lg"
+                    >
                       {!msg.isDeletedForEveryone && canInteract && (
                         <>
                           <button
                             type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
+                            onClick={() =>
                               setActiveEmojiPickerId(
                                 activeEmojiPickerId === msg._id ? null : msg._id
-                              );
-                            }}
-                            className="p-1.5 rounded-full bg-slate-800/90 text-slate-400 hover:text-cyan-400 cursor-pointer"
+                              )
+                            }
+                            className="p-1.5 text-slate-300 hover:text-cyan-400"
                             title="React"
                           >
                             <SmilePlusIcon className="size-4" />
@@ -297,18 +751,24 @@ function ChatContainer() {
 
                           <button
                             type="button"
-                            onClick={() => setReplyingTo(msg)}
-                            className="p-1.5 rounded-full bg-slate-800/90 text-slate-400 hover:text-cyan-400 cursor-pointer"
+                            onClick={() => {
+                              setReplyingTo(msg);
+                              setSelectedActionMsgId(null);
+                            }}
+                            className="p-1.5 text-slate-300 hover:text-cyan-400"
                             title="Reply"
                           >
                             <ReplyIcon className="size-4" />
                           </button>
 
-                          {msg.text && (
+                          {isMine && msg.text && (
                             <button
                               type="button"
-                              onClick={() => setEditingMessage(msg)}
-                              className="p-1.5 rounded-full bg-slate-800/90 text-slate-400 hover:text-amber-400 cursor-pointer"
+                              onClick={() => {
+                                setEditingMessage(msg);
+                                setSelectedActionMsgId(null);
+                              }}
+                              className="p-1.5 text-slate-300 hover:text-amber-400"
                               title="Edit"
                             >
                               <PencilIcon className="size-4" />
@@ -317,243 +777,12 @@ function ChatContainer() {
 
                           <button
                             type="button"
-                            onClick={() => togglePinMessage(msg._id)}
-                            className={`p-1.5 rounded-full bg-slate-800/90 transition cursor-pointer ${
-                              msg.isPinned
-                                ? "text-cyan-400"
-                                : "text-slate-400 hover:text-cyan-400"
-                            }`}
-                            title={msg.isPinned ? "Unpin" : "Pin"}
-                          >
-                            <PinIcon className="size-4" />
-                          </button>
-                        </>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTargetMsg(msg)}
-                        className="p-1.5 rounded-full bg-slate-800/90 text-slate-400 hover:text-red-400 cursor-pointer"
-                        title="Delete"
-                      >
-                        <Trash2Icon className="size-4" />
-                      </button>
-                    </div>
-                  )}
-
-                  {/* MESSAGE BUBBLE */}
-                  <div
-                    className={`relative max-w-[78%] sm:max-w-[68%] px-4 py-2.5 shadow-md transition-all duration-300 ${
-                      isMine
-                        ? "rounded-2xl rounded-br-sm"
-                        : "rounded-2xl rounded-bl-sm"
-                    } ${
-                      isHighlighted ? "ring-2 ring-cyan-400 scale-[1.01]" : ""
-                    } ${
-                      msg.isDeletedForEveryone
-                        ? "bg-slate-800/60 text-slate-400 border border-slate-700/60 italic"
-                        : isMine
-                        ? "bg-cyan-600 text-white"
-                        : "bg-slate-800 text-slate-200"
-                    }`}
-                  >
-                    {/* FLOATING EMOJI PICKER */}
-                    {activeEmojiPickerId === msg._id && (
-                      <div
-                        onClick={(e) => e.stopPropagation()}
-                        className={`absolute -top-11 ${
-                          isMine ? "right-0" : "left-0"
-                        } z-20 flex items-center gap-1 bg-slate-800 border border-slate-700 rounded-full px-2.5 py-1.5 shadow-xl`}
-                      >
-                        {QUICK_EMOJIS.map((emoji) => (
-                          <button
-                            key={emoji}
-                            type="button"
                             onClick={() => {
-                              reactToMessage(msg._id, emoji);
-                              setActiveEmojiPickerId(null);
+                              togglePinMessage(msg._id);
+                              setSelectedActionMsgId(null);
                             }}
-                            className="text-base hover:scale-125 transition-transform px-1 cursor-pointer"
-                          >
-                            {emoji}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* SENDER NAME TAG FOR INCOMING GROUP MESSAGES */}
-                    {isGroupChat && !isMine && !msg.isDeletedForEveryone && (
-                      <p className="text-[11px] font-semibold text-cyan-400 mb-1">
-                        {senderObj?.username || "Member"}
-                      </p>
-                    )}
-
-                    {msg.isDeletedForEveryone ? (
-                      <div className="flex items-center gap-2 text-sm py-0.5">
-                        <BanIcon className="size-4 shrink-0" />
-                        <span>
-                          {isMine ? "You deleted this message" : "This message was deleted"}
-                        </span>
-                      </div>
-                    ) : (
-                      <>
-                        {/* QUOTED REPLY PREVIEW */}
-                        {msg.replyTo && (
-                          <div
-                            className={`mb-2 px-3 py-1.5 rounded-lg border-l-4 text-xs ${
-                              isMine
-                                ? "bg-cyan-700/60 border-cyan-200 text-cyan-50"
-                                : "bg-slate-900/70 border-cyan-400 text-slate-300"
-                            }`}
-                          >
-                            <p className="font-semibold text-[11px] mb-0.5">
-                              {getSenderDisplayName(msg.replyTo)}
-                            </p>
-                            {msg.replyTo.isDeletedForEveryone ? (
-                              <p className="italic opacity-75">This message was deleted</p>
-                            ) : msg.replyTo.text ? (
-                              <p className="line-clamp-2 break-words">{msg.replyTo.text}</p>
-                            ) : msg.replyTo.image ? (
-                              <span className="flex items-center gap-1 opacity-85">
-                                <ImageIcon className="size-3.5" /> Photo
-                              </span>
-                            ) : msg.replyTo.audio ? (
-                              <span className="flex items-center gap-1 opacity-85">
-                                <MicIcon className="size-3.5" /> Voice message
-                              </span>
-                            ) : null}
-                          </div>
-                        )}
-
-                        {/* IMAGE ATTACHMENT (CLICK TO ZOOM IN LIGHTBOX) */}
-                        {msg.image && (
-                          <img
-                            src={msg.image}
-                            alt="Shared"
-                            onClick={() => setLightboxImage(msg.image)}
-                            className="rounded-lg max-h-60 w-auto object-cover cursor-zoom-in hover:opacity-95 transition"
-                          />
-                        )}
-
-                        {/* CUSTOM VOICE NOTE PLAYER */}
-                        {msg.audio && (
-                          <VoiceMessagePlayer
-                            src={msg.audio}
-                            duration={msg.audioDuration}
-                            isMine={isMine}
-                          />
-                        )}
-
-                        {/* TEXT CONTENT */}
-                        {msg.text && (
-                          <p
-                            className={`${
-                              msg.image || msg.audio ? "mt-2" : ""
-                            } text-sm sm:text-[15px] whitespace-pre-wrap break-words leading-relaxed`}
-                          >
-                            {msg.text}
-                          </p>
-                        )}
-
-                        {/* PIN INDICATOR + EDITED TAG + TIMESTAMP + READ RECEIPT TICKS */}
-                        <div className="text-[11px] mt-1 opacity-80 flex items-center justify-end gap-1.5">
-                          {msg.isPinned && (
-                            <PinIcon
-                              className="size-3 text-cyan-200 shrink-0"
-                              title="Pinned message"
-                            />
-                          )}
-
-                          {msg.isEdited && (
-                            <span className="italic text-[10px] opacity-85">edited</span>
-                          )}
-
-                          <span>
-                            {new Date(msg.createdAt).toLocaleTimeString(undefined, {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </span>
-
-                          {isMine &&
-                            !isGroupChat &&
-                            (msg.isRead ? (
-                              <CheckCheck
-                                className="size-4 text-sky-200"
-                                strokeWidth={2.5}
-                                title="Read"
-                              />
-                            ) : (
-                              <Check
-                                className="size-3.5 text-white/65"
-                                title="Sent"
-                              />
-                            ))}
-                        </div>
-                      </>
-                    )}
-
-                    {/* EMOJI REACTIONS BAR */}
-                    {groupedReactions.length > 0 && !msg.isDeletedForEveryone && (
-                      <div
-                        className={`flex flex-wrap gap-1 mt-1.5 ${
-                          isMine ? "justify-end" : "justify-start"
-                        }`}
-                      >
-                        {groupedReactions.map((r) => (
-                          <button
-                            key={r.emoji}
-                            type="button"
-                            onClick={() => reactToMessage(msg._id, r.emoji)}
-                            className={`text-xs px-2 py-0.5 rounded-full border flex items-center gap-1 transition cursor-pointer ${
-                              r.userReacted
-                                ? "bg-cyan-500/30 border-cyan-300 text-white"
-                                : "bg-slate-900/70 border-slate-700 text-slate-200 hover:bg-slate-900"
-                            }`}
-                          >
-                            <span>{r.emoji}</span>
-                            {r.count > 1 && <span className="text-[10px]">{r.count}</span>}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* HOVER ACTION BUTTONS (RIGHT SIDE FOR RECEIVED MESSAGES) */}
-                  {!isMine && (
-                    <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 shrink-0 self-center">
-                      {!msg.isDeletedForEveryone && canInteract && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setActiveEmojiPickerId(
-                                activeEmojiPickerId === msg._id ? null : msg._id
-                              );
-                            }}
-                            className="p-1.5 rounded-full bg-slate-800/90 text-slate-400 hover:text-cyan-400 cursor-pointer"
-                            title="React"
-                          >
-                            <SmilePlusIcon className="size-4" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setReplyingTo(msg)}
-                            className="p-1.5 rounded-full bg-slate-800/90 text-slate-400 hover:text-cyan-400 cursor-pointer"
-                            title="Reply"
-                          >
-                            <ReplyIcon className="size-4" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => togglePinMessage(msg._id)}
-                            className={`p-1.5 rounded-full bg-slate-800/90 transition cursor-pointer ${
-                              msg.isPinned
-                                ? "text-cyan-400"
-                                : "text-slate-400 hover:text-cyan-400"
+                            className={`p-1.5 ${
+                              msg.isPinned ? "text-cyan-400" : "text-slate-300"
                             }`}
                             title={msg.isPinned ? "Unpin" : "Pin"}
                           >
@@ -564,8 +793,11 @@ function ChatContainer() {
 
                       <button
                         type="button"
-                        onClick={() => setDeleteTargetMsg(msg)}
-                        className="p-1.5 rounded-full bg-slate-800/90 text-slate-400 hover:text-red-400 cursor-pointer"
+                        onClick={() => {
+                          setDeleteTargetMsg(msg);
+                          setSelectedActionMsgId(null);
+                        }}
+                        className="p-1.5 text-red-400"
                         title="Delete"
                       >
                         <Trash2Icon className="size-4" />
@@ -578,8 +810,7 @@ function ChatContainer() {
             <div ref={messageEndRef} />
           </div>
         ) : !isGroupChat && !isBlockedByMe && !isBlockedByThem && !isFriend ? (
-          /* 1-ON-1 CONVERSATION REQUEST GATE */
-          <div className="flex flex-col items-center justify-center h-full text-center p-6">
+          <div className="flex flex-col items-center justify-center h-full text-center p-4 sm:p-6">
             <div className="max-w-md w-full bg-slate-800/60 border border-slate-700/60 rounded-2xl p-6 space-y-4">
               {incomingReq ? (
                 <>
@@ -671,7 +902,7 @@ function ChatContainer() {
         )}
       </div>
 
-      {/* WHATSAPP-STYLE DELETE CONFIRMATION MODAL */}
+      {/* DELETE CONFIRMATION MODAL */}
       {deleteTargetMsg && (
         <div
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
@@ -729,7 +960,7 @@ function ChatContainer() {
       {isGroupChat ? (
         <MessageInput />
       ) : isBlockedByMe ? (
-        <div className="p-4 border-t border-slate-700/50 bg-slate-800/40 flex items-center justify-between gap-4">
+        <div className="p-4 border-t border-slate-700/50 bg-slate-800/40 flex items-center justify-between gap-4 safe-bottom">
           <div className="flex items-center gap-2 text-slate-300 text-sm">
             <ShieldAlertIcon className="size-5 text-red-400 shrink-0" />
             <span>You blocked {selectedUser.username}. Unblock to message.</span>
@@ -743,7 +974,7 @@ function ChatContainer() {
           </button>
         </div>
       ) : isBlockedByThem ? (
-        <div className="p-4 border-t border-slate-700/50 bg-slate-800/40 text-center">
+        <div className="p-4 border-t border-slate-700/50 bg-slate-800/40 text-center safe-bottom">
           <p className="text-slate-400 text-sm">
             You cannot send messages or requests to this user.
           </p>

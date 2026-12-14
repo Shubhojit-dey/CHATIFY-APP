@@ -62,6 +62,45 @@ const extractCloudinaryPublicId = (url) => {
   }
 };
 
+const collectMessageCloudinaryTasks = (msg, tasks) => {
+  if (msg.image) {
+    const imgPublicId = extractCloudinaryPublicId(msg.image);
+    if (imgPublicId) {
+      tasks.push(
+        cloudinary.uploader.destroy(imgPublicId, {
+          resource_type: "image",
+          invalidate: true,
+        })
+      );
+    }
+  }
+
+  if (msg.audio) {
+    const audioPublicId = extractCloudinaryPublicId(msg.audio);
+    if (audioPublicId) {
+      tasks.push(
+        cloudinary.uploader.destroy(audioPublicId, {
+          resource_type: "video",
+          invalidate: true,
+        })
+      );
+    }
+  }
+
+  if (msg.fileUrl) {
+    const filePublicId = extractCloudinaryPublicId(msg.fileUrl);
+    if (filePublicId) {
+      const resType = (msg.fileType || "").startsWith("video/") ? "video" : "raw";
+      tasks.push(
+        cloudinary.uploader.destroy(filePublicId, {
+          resource_type: resType,
+          invalidate: true,
+        })
+      );
+    }
+  }
+};
+
 const upsertOAuthUser = async ({ provider, providerId, email, name, picture }) => {
   const providerField = provider === "google" ? "googleId" : "facebookId";
   const cleanEmail = email ? email.trim().toLowerCase() : null;
@@ -581,34 +620,12 @@ export const deleteAccount = async (req, res) => {
 
     const userMessages = await Message.find({
       $or: [{ senderId: userID }, { receiverId: userID }],
-    }).select("_id image audio");
+    }).select("_id image audio fileUrl fileType");
 
     const deletedMessageIds = userMessages.map((msg) => msg._id);
 
     for (const msg of userMessages) {
-      if (msg.image) {
-        const imgPublicId = extractCloudinaryPublicId(msg.image);
-        if (imgPublicId) {
-          cloudinaryTasks.push(
-            cloudinary.uploader.destroy(imgPublicId, {
-              resource_type: "image",
-              invalidate: true,
-            })
-          );
-        }
-      }
-
-      if (msg.audio) {
-        const audioPublicId = extractCloudinaryPublicId(msg.audio);
-        if (audioPublicId) {
-          cloudinaryTasks.push(
-            cloudinary.uploader.destroy(audioPublicId, {
-              resource_type: "video",
-              invalidate: true,
-            })
-          );
-        }
-      }
+      collectMessageCloudinaryTasks(msg, cloudinaryTasks);
     }
 
     if (cloudinaryTasks.length > 0) {
@@ -621,7 +638,9 @@ export const deleteAccount = async (req, res) => {
       const roomName = `group:${group._id.toString()}`;
 
       if (remaining.length === 0) {
-        const groupMsgs = await Message.find({ groupId: group._id }).select("image audio");
+        const groupMsgs = await Message.find({ groupId: group._id }).select(
+          "image audio fileUrl fileType"
+        );
         const groupCleanup = [];
         const groupAvatarId = extractCloudinaryPublicId(group.avatar);
         if (groupAvatarId) {
@@ -633,28 +652,7 @@ export const deleteAccount = async (req, res) => {
           );
         }
         for (const gMsg of groupMsgs) {
-          if (gMsg.image) {
-            const imgId = extractCloudinaryPublicId(gMsg.image);
-            if (imgId) {
-              groupCleanup.push(
-                cloudinary.uploader.destroy(imgId, {
-                  resource_type: "image",
-                  invalidate: true,
-                })
-              );
-            }
-          }
-          if (gMsg.audio) {
-            const audId = extractCloudinaryPublicId(gMsg.audio);
-            if (audId) {
-              groupCleanup.push(
-                cloudinary.uploader.destroy(audId, {
-                  resource_type: "video",
-                  invalidate: true,
-                })
-              );
-            }
-          }
+          collectMessageCloudinaryTasks(gMsg, groupCleanup);
         }
         if (groupCleanup.length > 0) {
           await Promise.allSettled(groupCleanup);
@@ -720,33 +718,12 @@ export const deleteAccount = async (req, res) => {
         { senderId: { $nin: remainingUserIds } },
         { receiverId: { $nin: remainingUserIds } },
       ],
-    }).select("_id image audio");
+    }).select("_id image audio fileUrl fileType");
 
     if (orphanedMessages.length > 0) {
       const orphanCloudinaryTasks = [];
       for (const msg of orphanedMessages) {
-        if (msg.image) {
-          const imgPublicId = extractCloudinaryPublicId(msg.image);
-          if (imgPublicId) {
-            orphanCloudinaryTasks.push(
-              cloudinary.uploader.destroy(imgPublicId, {
-                resource_type: "image",
-                invalidate: true,
-              })
-            );
-          }
-        }
-        if (msg.audio) {
-          const audioPublicId = extractCloudinaryPublicId(msg.audio);
-          if (audioPublicId) {
-            orphanCloudinaryTasks.push(
-              cloudinary.uploader.destroy(audioPublicId, {
-                resource_type: "video",
-                invalidate: true,
-              })
-            );
-          }
-        }
+        collectMessageCloudinaryTasks(msg, orphanCloudinaryTasks);
       }
 
       if (orphanCloudinaryTasks.length > 0) {

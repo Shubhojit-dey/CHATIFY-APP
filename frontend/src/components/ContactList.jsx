@@ -14,6 +14,7 @@ function ContactList() {
     searchQuery,
     friends,
     blockedUsers,
+    blockedByUsers,
     incomingRequests,
     outgoingRequests,
   } = useChatStore();
@@ -43,10 +44,12 @@ function ContactList() {
   return (
     <>
       {filteredContacts.map((contact) => {
-        const isOnline = onlineUsers.includes(contact._id);
-        const isSelected = selectedUser?._id === contact._id;
         const isFriend = friends.includes(contact._id);
-        const isBlocked = blockedUsers.includes(contact._id);
+        const isBlockedByMe = blockedUsers.includes(contact._id);
+        const isBlockedByThem = blockedByUsers.includes(contact._id);
+        const isBlocked = isBlockedByMe || isBlockedByThem;
+        const isOnline = isFriend && !isBlocked && onlineUsers.includes(contact._id);
+        const isSelected = selectedUser?._id === contact._id;
         const hasIncoming = incomingRequests.some(
           (r) => r.senderId?._id === contact._id
         );
@@ -64,7 +67,7 @@ function ContactList() {
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-3 min-w-0">
-                <div className={`avatar ${isOnline && !isBlocked ? "online" : "offline"}`}>
+                <div className={`avatar ${isOnline ? "online" : ""} shrink-0`}>
                   <div className="size-11 rounded-full bg-slate-700/60 flex items-center justify-center overflow-hidden">
                     {contact.profilePicture ? (
                       <img
@@ -82,13 +85,20 @@ function ContactList() {
                     {contact.username}
                   </h4>
                   <p className="text-slate-400 text-xs">
-                    {isOnline && !isBlocked ? "online" : "offline"}
+                    {isBlockedByMe
+                      ? "Blocked"
+                      : isBlockedByThem
+                      ? "Unavailable"
+                      : isFriend
+                      ? isOnline
+                        ? "Online"
+                        : "Offline"
+                      : "Tap to connect"}
                   </p>
                 </div>
               </div>
 
-              {/* RELATIONSHIP STATUS BADGE */}
-              {isBlocked ? (
+              {isBlockedByMe ? (
                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-500/20 text-red-400 shrink-0">
                   Blocked
                 </span>

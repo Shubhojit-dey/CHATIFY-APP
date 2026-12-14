@@ -1,6 +1,7 @@
 import User from "../models/User.js";
 import FriendRequest from "../models/FriendRequest.js";
-import { getReceiverSocketId, io } from "../lib/socket.js";
+import { broadcastOnlineUsers, getReceiverSocketId, io } from "../lib/socket.js";
+import { sendPushNotificationToUser } from "../lib/webPush.js";
 
 // ============================================
 // 1. GET FRIEND, BLOCK & REQUEST OVERVIEW
@@ -11,7 +12,6 @@ export const getFriendOverview = async (req, res) => {
 
     const currentUser = await User.findById(myId).select("friends blockedUsers");
 
-    // Find all users who have blocked the current user
     const usersBlockingMe = await User.find({
       blockedUsers: myId,
     }).select("_id");
@@ -64,7 +64,6 @@ export const sendFriendRequest = async (req, res) => {
       return res.status(404).json({ error: "User not found" });
     }
 
-    // Block check in both directions
     const isBlockedBySender = sender.blockedUsers.some(
       (id) => id.toString() === receiverId
     );
@@ -78,13 +77,11 @@ export const sendFriendRequest = async (req, res) => {
       });
     }
 
-    // Check if already accepted friends
     const alreadyFriends = sender.friends.some((id) => id.toString() === receiverId);
     if (alreadyFriends) {
       return res.status(400).json({ error: "You can already chat with this user" });
     }
 
-    // Check if there is already a pending request in either direction
     const existingPending = await FriendRequest.findOne({
       $or: [
         { senderId, receiverId, status: "pending" },
@@ -98,7 +95,6 @@ export const sendFriendRequest = async (req, res) => {
       });
     }
 
-    // Remove any old rejected records so a fresh request can be created cleanly
     await FriendRequest.deleteMany({
       $or: [
         { senderId, receiverId, status: "rejected" },
@@ -116,11 +112,21 @@ export const sendFriendRequest = async (req, res) => {
       .populate("senderId", "username email profilePicture")
       .populate("receiverId", "username email profilePicture");
 
-    // Notify receiver in real time
     const receiverSocketId = getReceiverSocketId(receiverId);
     if (receiverSocketId) {
       io.to(receiverSocketId).emit("newFriendRequest", populatedRequest);
     }
+
+    sendPushNotificationToUser(receiverId, {
+      type: "friend_request",
+      title: "New Chat Request",
+      body: `${sender.username} wants to communicate with you`,
+      icon: sender.profilePicture || "/avatar.png",
+      tag: `friend-req-${newRequest._id.toString()}`,
+      requestId: newRequest._id.toString(),
+      senderId,
+      url: "/?tab=requests",
+    });
 
     return res.status(201).json({
       request: populatedRequest,
@@ -153,7 +159,6 @@ export const acceptFriendRequest = async (req, res) => {
     request.status = "accepted";
     await request.save();
 
-    // Add each user to the other's friends list
     await Promise.all([
       User.findByIdAndUpdate(myId, { $addToSet: { friends: senderId } }),
       User.findByIdAndUpdate(senderId, { $addToSet: { friends: myId } }),
@@ -163,7 +168,6 @@ export const acceptFriendRequest = async (req, res) => {
       "username email profilePicture"
     );
 
-    // Notify original sender in real time
     const senderSocketId = getReceiverSocketId(senderId);
     if (senderSocketId) {
       io.to(senderSocketId).emit("friendRequestAccepted", {
@@ -171,6 +175,18 @@ export const acceptFriendRequest = async (req, res) => {
         user: acceptedByUser,
       });
     }
+
+    await broadcastOnlineUsers();
+
+    sendPushNotificationToUser(senderId, {
+      type: "request_accepted",
+      title: "Request Accepted",
+      body: `${acceptedByUser.username} accepted your conversation request!`,
+      icon: acceptedByUser.profilePicture || "/avatar.png",
+      tag: `req-accepted-${myId}`,
+      senderId: myId,
+      url: `/?chat=${myId}`,
+    });
 
     return res.status(200).json({
       requestId: request._id.toString(),
@@ -281,7 +297,6 @@ export const blockUser = async (req, res) => {
       $addToSet: { blockedUsers: userId },
     });
 
-    // Clear any pending requests between the two users
     await FriendRequest.deleteMany({
       $or: [
         { senderId: myId, receiverId: userId, status: "pending" },
@@ -296,6 +311,8 @@ export const blockUser = async (req, res) => {
         isBlocked: true,
       });
     }
+
+    await broadcastOnlineUsers();
 
     return res.status(200).json({
       blockedUserId: userId,
@@ -325,6 +342,8 @@ export const unblockUser = async (req, res) => {
         isBlocked: false,
       });
     }
+
+    await broadcastOnlineUsers();
 
     return res.status(200).json({
       unblockedUserId: userId,

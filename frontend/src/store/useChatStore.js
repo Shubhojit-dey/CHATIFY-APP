@@ -111,6 +111,10 @@ export const useChatStore = create((set, get) => ({
         text: message.text || "",
         image: message.image || "",
         audio: message.audio || "",
+        fileUrl: message.fileUrl || "",
+        fileName: message.fileName || "",
+        fileType: message.fileType || "",
+        sticker: message.sticker || "",
         senderId: message.senderId,
         createdAt: message.createdAt || new Date().toISOString(),
         isRead: Boolean(message.isRead),
@@ -142,6 +146,10 @@ export const useChatStore = create((set, get) => ({
         text: message.text || "",
         image: message.image || "",
         audio: message.audio || "",
+        fileUrl: message.fileUrl || "",
+        fileName: message.fileName || "",
+        fileType: message.fileType || "",
+        sticker: message.sticker || "",
         senderId: senderObj?._id || message.senderId,
         senderName: senderObj?.username || message.senderName || "Member",
         createdAt: message.createdAt || new Date().toISOString(),
@@ -212,6 +220,7 @@ export const useChatStore = create((set, get) => ({
 
     if (!selectedGroup || !authUser) return;
 
+    const isFileImage = messageData.file?.type?.startsWith("image/");
     const tempId = `temp-${Date.now()}`;
     const optimisticMessage = {
       _id: tempId,
@@ -222,9 +231,14 @@ export const useChatStore = create((set, get) => ({
       },
       groupId: selectedGroup._id,
       text: messageData.text || "",
-      image: messageData.image || "",
+      image: messageData.image || (isFileImage ? messageData.file?.data : ""),
       audio: messageData.audio || "",
       audioDuration: messageData.audioDuration || 0,
+      fileUrl: !isFileImage && messageData.file ? messageData.file.data : "",
+      fileName: messageData.file?.name || "",
+      fileType: messageData.file?.type || "",
+      fileSize: messageData.file?.size || 0,
+      sticker: messageData.sticker || "",
       replyTo: replyingTo || null,
       reactions: [],
       isEdited: false,
@@ -510,15 +524,21 @@ export const useChatStore = create((set, get) => ({
     const { selectedUser, messages, replyingTo, syncSidebarPreview } = get();
     const { authUser } = useAuthStore.getState();
 
+    const isFileImage = messageData.file?.type?.startsWith("image/");
     const tempId = `temp-${Date.now()}`;
     const optimisticMessage = {
       _id: tempId,
       senderId: authUser._id,
       receiverId: selectedUser._id,
       text: messageData.text || "",
-      image: messageData.image || "",
+      image: messageData.image || (isFileImage ? messageData.file?.data : ""),
       audio: messageData.audio || "",
       audioDuration: messageData.audioDuration || 0,
+      fileUrl: !isFileImage && messageData.file ? messageData.file.data : "",
+      fileName: messageData.file?.name || "",
+      fileType: messageData.file?.type || "",
+      fileSize: messageData.file?.size || 0,
+      sticker: messageData.sticker || "",
       replyTo: replyingTo || null,
       reactions: [],
       isRead: false,
@@ -715,6 +735,11 @@ export const useChatStore = create((set, get) => ({
                   text: "",
                   image: "",
                   audio: "",
+                  fileUrl: "",
+                  fileName: "",
+                  fileType: "",
+                  fileSize: 0,
+                  sticker: "",
                   reactions: [],
                 }
               : msg
@@ -729,6 +754,9 @@ export const useChatStore = create((set, get) => ({
                     text: "",
                     image: "",
                     audio: "",
+                    fileUrl: "",
+                    fileName: "",
+                    sticker: "",
                   },
                 }
               : chat
@@ -743,6 +771,9 @@ export const useChatStore = create((set, get) => ({
                     text: "",
                     image: "",
                     audio: "",
+                    fileUrl: "",
+                    fileName: "",
+                    sticker: "",
                   },
                 }
               : grp
@@ -921,7 +952,6 @@ export const useChatStore = create((set, get) => ({
       }
     });
 
-    // Group room real-time events
     socket.on("groupCreated", (newGroup) => {
       const myId = useAuthStore.getState().authUser?._id;
       const adminId =
@@ -949,7 +979,6 @@ export const useChatStore = create((set, get) => ({
       const groupIdStr = newMessage.groupId?.toString();
       const isGroupOpen = selectedGroup?._id === groupIdStr;
 
-      // Clear typing indicator for this sender in this group
       set((state) => {
         const currentGroupTyping = { ...(state.groupTypingUsers[groupIdStr] || {}) };
         delete currentGroupTyping[senderIdStr];
@@ -1137,6 +1166,11 @@ export const useChatStore = create((set, get) => ({
                   text: "",
                   image: "",
                   audio: "",
+                  fileUrl: "",
+                  fileName: "",
+                  fileType: "",
+                  fileSize: 0,
+                  sticker: "",
                   reactions: [],
                 }
               : msg
@@ -1151,6 +1185,9 @@ export const useChatStore = create((set, get) => ({
                     text: "",
                     image: "",
                     audio: "",
+                    fileUrl: "",
+                    fileName: "",
+                    sticker: "",
                   },
                 }
               : chat
@@ -1165,6 +1202,9 @@ export const useChatStore = create((set, get) => ({
                     text: "",
                     image: "",
                     audio: "",
+                    fileUrl: "",
+                    fileName: "",
+                    sticker: "",
                   },
                 }
               : grp

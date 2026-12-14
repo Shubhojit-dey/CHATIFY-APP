@@ -4,6 +4,7 @@ import express from "express";
 import "dotenv/config";
 import { socketAuthMiddleware } from "../middleware/socket.auth.middleware.js";
 import Group from "../models/Group.js";
+import User from "../models/User.js";
 
 const app = express();
 const server = http.createServer(app);
@@ -15,14 +16,57 @@ const io = new Server(server, {
   },
 });
 
-// Authenticate all incoming socket connections
 io.use(socketAuthMiddleware);
 
-// Store online users as { userId: socketId }
 const userSocketMap = {};
 
 export function getReceiverSocketId(userId) {
   return userSocketMap[userId];
+}
+
+export async function broadcastOnlineUsers() {
+  const activeIds = Object.keys(userSocketMap);
+  if (activeIds.length === 0) return;
+
+  try {
+    const activeUsers = await User.find({ _id: { $in: activeIds } })
+      .select("friends blockedUsers")
+      .lean();
+
+    const userRelationsMap = new Map();
+    for (const u of activeUsers) {
+      userRelationsMap.set(u._id.toString(), {
+        friends: new Set((u.friends || []).map((id) => id.toString())),
+        blocked: new Set((u.blockedUsers || []).map((id) => id.toString())),
+      });
+    }
+
+    for (const userId of activeIds) {
+      const socketId = userSocketMap[userId];
+      if (!socketId) continue;
+
+      const myRelations = userRelationsMap.get(userId);
+      if (!myRelations) {
+        io.to(socketId).emit("getOnlineUsers", []);
+        continue;
+      }
+
+      const visibleOnlineUsers = activeIds.filter((otherId) => {
+        if (otherId === userId) return false;
+        if (!myRelations.friends.has(otherId)) return false;
+        if (myRelations.blocked.has(otherId)) return false;
+
+        const otherRelations = userRelationsMap.get(otherId);
+        if (otherRelations && otherRelations.blocked.has(userId)) return false;
+
+        return true;
+      });
+
+      io.to(socketId).emit("getOnlineUsers", visibleOnlineUsers);
+    }
+  } catch (error) {
+    console.error("Error broadcasting filtered online users:", error);
+  }
 }
 
 io.on("connection", async (socket) => {
@@ -31,9 +75,8 @@ io.on("connection", async (socket) => {
   const userId = socket.userId;
   userSocketMap[userId] = socket.id;
 
-  // Join all Socket.io rooms for groups this user belongs to
   try {
-    const userGroups = await Group.find({ members: userId }).select("_id");
+    const userGroups = await Group.find({ members: userId }).select("_id").lean();
     userGroups.forEach((group) => {
       socket.join(`group:${group._id.toString()}`);
     });
@@ -41,10 +84,8 @@ io.on("connection", async (socket) => {
     console.error("Error joining user group rooms:", error);
   }
 
-  // Broadcast updated list of online user IDs to all connected clients
-  io.emit("getOnlineUsers", Object.keys(userSocketMap));
+  await broadcastOnlineUsers();
 
-  // 1-on-1 live typing indicators
   socket.on("typing", ({ receiverId }) => {
     const receiverSocketId = getReceiverSocketId(receiverId);
     if (receiverSocketId) {
@@ -59,7 +100,6 @@ io.on("connection", async (socket) => {
     }
   });
 
-  // Group room typing indicators
   socket.on("groupTyping", ({ groupId }) => {
     if (!groupId) return;
     socket.to(`group:${groupId}`).emit("groupUserTyping", {
@@ -77,10 +117,10 @@ io.on("connection", async (socket) => {
     });
   });
 
-  socket.on("disconnect", () => {
+  socket.on("disconnect", async () => {
     console.log("A user disconnected:", socket.user.username);
     delete userSocketMap[userId];
-    io.emit("getOnlineUsers", Object.keys(userSocketMap));
+    await broadcastOnlineUsers();
   });
 });
 

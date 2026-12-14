@@ -20,6 +20,7 @@ function ChatHeader() {
     setSelectedGroup,
     typingUsers,
     groupTypingUsers,
+    friends,
     blockedUsers,
     blockedByUsers,
     blockUser,
@@ -52,26 +53,24 @@ function ChatHeader() {
     return () => window.removeEventListener("keydown", handleEscKey);
   });
 
-  // ============================================
-  // GROUP HEADER VIEW
-  // ============================================
   if (selectedGroup) {
     const typingMap = groupTypingUsers[selectedGroup._id] || {};
     const typingNames = Object.values(typingMap);
     const members = selectedGroup.members || [];
     const onlineMembersCount = members.filter((m) => {
       const mId = typeof m === "object" ? m._id : m;
-      return onlineUsers.includes(mId);
+      const isFriend = friends.includes(mId);
+      const isBlocked = blockedUsers.includes(mId) || blockedByUsers.includes(mId);
+      return isFriend && !isBlocked && onlineUsers.includes(mId);
     }).length;
 
     return (
       <>
-        <div className="flex justify-between items-center bg-slate-800/50 border-b border-slate-700/50 max-h-[84px] px-4 sm:px-6 py-4">
+        <div className="flex justify-between items-center bg-slate-800/50 border-b border-slate-700/50 max-h-[84px] px-3 sm:px-6 py-3 sm:py-4 safe-top">
           <div
             onClick={() => setShowGroupInfo(true)}
-            className="flex items-center space-x-3 min-w-0 cursor-pointer group"
+            className="flex items-center space-x-2.5 sm:space-x-3 min-w-0 cursor-pointer group"
           >
-            {/* MOBILE BACK BUTTON */}
             <button
               type="button"
               onClick={(e) => {
@@ -79,13 +78,12 @@ function ChatHeader() {
                 closeActiveConversation();
               }}
               aria-label="Back to chats"
-              className="md:hidden p-1.5 -ml-1.5 rounded-lg text-slate-300 hover:text-cyan-400 hover:bg-slate-800/80 transition cursor-pointer shrink-0"
+              className="md:hidden p-2 -ml-1 rounded-lg text-slate-300 hover:text-cyan-400 hover:bg-slate-800/80 transition cursor-pointer shrink-0"
             >
               <ArrowLeftIcon className="size-5" />
             </button>
 
-            {/* GROUP AVATAR */}
-            <div className="size-11 sm:size-12 rounded-full bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center overflow-hidden shrink-0">
+            <div className="size-10 sm:size-12 rounded-full bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center overflow-hidden shrink-0">
               {selectedGroup.avatar ? (
                 <img
                   src={selectedGroup.avatar}
@@ -93,13 +91,12 @@ function ChatHeader() {
                   className="size-full object-cover"
                 />
               ) : (
-                <UsersIcon className="size-6 text-cyan-400" />
+                <UsersIcon className="size-5 sm:size-6 text-cyan-400" />
               )}
             </div>
 
-            {/* GROUP NAME & SUBTITLE */}
             <div className="min-w-0">
-              <h3 className="text-slate-200 font-medium truncate group-hover:text-cyan-400 transition">
+              <h3 className="text-slate-200 font-medium text-sm sm:text-base truncate group-hover:text-cyan-400 transition">
                 {selectedGroup.name}
               </h3>
               {typingNames.length > 0 ? (
@@ -110,7 +107,8 @@ function ChatHeader() {
                 </p>
               ) : (
                 <p className="text-slate-400 text-xs sm:text-sm truncate">
-                  {members.length} members • {onlineMembersCount} online
+                  {members.length} members
+                  {onlineMembersCount > 0 ? ` • ${onlineMembersCount} friends online` : ""}
                 </p>
               )}
             </div>
@@ -120,7 +118,7 @@ function ChatHeader() {
             <button
               type="button"
               onClick={() => setShowGroupInfo(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/20 text-slate-300 hover:text-cyan-400 text-xs font-medium transition cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/20 text-slate-300 hover:text-cyan-400 text-xs font-medium transition cursor-pointer"
               title="Group info & members"
             >
               <InfoIcon className="size-4" />
@@ -146,35 +144,31 @@ function ChatHeader() {
     );
   }
 
-  // ============================================
-  // 1-ON-1 USER HEADER VIEW
-  // ============================================
   if (!selectedUser) return null;
 
+  const isFriend = friends.includes(selectedUser._id);
   const isBlockedByMe = blockedUsers.includes(selectedUser._id);
   const isBlockedByThem = blockedByUsers.includes(selectedUser._id);
   const isBlocked = isBlockedByMe || isBlockedByThem;
 
-  const isOnline = !isBlocked && onlineUsers.includes(selectedUser._id);
-  const isTyping = !isBlocked && typingUsers.includes(selectedUser._id);
+  const isOnline = isFriend && !isBlocked && onlineUsers.includes(selectedUser._id);
+  const isTyping = isFriend && !isBlocked && typingUsers.includes(selectedUser._id);
 
   return (
     <>
-      <div className="flex justify-between items-center bg-slate-800/50 border-b border-slate-700/50 max-h-[84px] px-4 sm:px-6 py-4">
-        <div className="flex items-center space-x-3 min-w-0">
-          {/* MOBILE BACK BUTTON */}
+      <div className="flex justify-between items-center bg-slate-800/50 border-b border-slate-700/50 max-h-[84px] px-3 sm:px-6 py-3 sm:py-4 safe-top">
+        <div className="flex items-center space-x-2.5 sm:space-x-3 min-w-0">
           <button
             type="button"
             onClick={closeActiveConversation}
             aria-label="Back to chats"
-            className="md:hidden p-1.5 -ml-1.5 rounded-lg text-slate-300 hover:text-cyan-400 hover:bg-slate-800/80 transition cursor-pointer shrink-0"
+            className="md:hidden p-2 -ml-1 rounded-lg text-slate-300 hover:text-cyan-400 hover:bg-slate-800/80 transition cursor-pointer shrink-0"
           >
             <ArrowLeftIcon className="size-5" />
           </button>
 
-          {/* AVATAR */}
-          <div className={`avatar ${isOnline ? "online" : "offline"} shrink-0`}>
-            <div className="w-11 sm:w-12 rounded-full bg-slate-700/60 flex items-center justify-center overflow-hidden">
+          <div className={`avatar ${isOnline ? "online" : ""} shrink-0`}>
+            <div className="size-10 sm:w-12 sm:h-12 rounded-full bg-slate-700/60 flex items-center justify-center overflow-hidden">
               {selectedUser.profilePicture ? (
                 <img
                   src={selectedUser.profilePicture}
@@ -182,33 +176,39 @@ function ChatHeader() {
                   className="size-full object-cover"
                 />
               ) : (
-                <UserIcon className="size-6 text-slate-300" />
+                <UserIcon className="size-5 sm:size-6 text-slate-300" />
               )}
             </div>
           </div>
 
-          {/* NAME & LIVE STATUS */}
           <div className="min-w-0">
-            <h3 className="text-slate-200 font-medium truncate">{selectedUser.username}</h3>
+            <h3 className="text-slate-200 font-medium text-sm sm:text-base truncate">
+              {selectedUser.username}
+            </h3>
             {isBlockedByMe ? (
               <p className="text-red-400 text-xs font-medium">Blocked by you</p>
             ) : isBlockedByThem ? (
               <p className="text-slate-400 text-xs">Unavailable</p>
+            ) : !isFriend ? (
+              <p className="text-slate-400 text-xs">Not connected</p>
             ) : isTyping ? (
-              <p className="text-cyan-400 text-sm font-medium animate-pulse">typing...</p>
+              <p className="text-cyan-400 text-xs sm:text-sm font-medium animate-pulse">
+                typing...
+              </p>
             ) : (
-              <p className="text-slate-400 text-sm">{isOnline ? "Online" : "Offline"}</p>
+              <p className="text-slate-400 text-xs sm:text-sm">
+                {isOnline ? "Online" : "Offline"}
+              </p>
             )}
           </div>
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {/* BLOCK / UNBLOCK BUTTON */}
           {isBlockedByMe ? (
             <button
               type="button"
               onClick={() => unblockUser(selectedUser._id)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 text-xs font-medium transition cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 text-xs font-medium transition cursor-pointer"
               title="Unblock user"
             >
               <ShieldCheckIcon className="size-4" />
@@ -218,7 +218,7 @@ function ChatHeader() {
             <button
               type="button"
               onClick={() => setShowBlockConfirm(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-red-500/20 text-slate-400 hover:text-red-400 text-xs font-medium transition cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-red-500/20 text-slate-400 hover:text-red-400 text-xs font-medium transition cursor-pointer"
               title="Block user"
             >
               <BanIcon className="size-4" />
@@ -226,7 +226,6 @@ function ChatHeader() {
             </button>
           )}
 
-          {/* DESKTOP CLOSE CHAT BUTTON */}
           <button
             type="button"
             onClick={closeActiveConversation}
@@ -238,7 +237,6 @@ function ChatHeader() {
         </div>
       </div>
 
-      {/* BLOCK CONFIRMATION MODAL */}
       {showBlockConfirm && (
         <div
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"

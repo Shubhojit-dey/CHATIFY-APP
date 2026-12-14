@@ -3,6 +3,15 @@ import Group from "../models/Group.js";
 import User from "../models/User.js";
 import cloudinary from "../lib/cloudinary.js";
 import { getReceiverSocketId, io } from "../lib/socket.js";
+import { sendPushNotificationToUser } from "../lib/webPush.js";
+
+const ALLOWED_STICKER_PREFIX = "https://cdn.jsdelivr.net/gh/twitter/twemoji@";
+
+const sanitizeSticker = (sticker) => {
+  if (typeof sticker !== "string") return "";
+  const trimmed = sticker.trim();
+  return trimmed.startsWith(ALLOWED_STICKER_PREFIX) ? trimmed : "";
+};
 
 const verifyMessageParticipant = async (message, userIdStr) => {
   if (message.groupId) {
@@ -26,7 +35,7 @@ export const getAllContacts = async (req, res) => {
     const contacts = await User.find({
       _id: { $ne: loggedInUserId },
     })
-      .select("-password")
+      .select("-password -pushSubscriptions")
       .lean();
 
     return res.status(200).json({
@@ -57,7 +66,10 @@ export const getMessagesByUserId = async (req, res) => {
         ],
         deletedFor: { $ne: myId },
       })
-        .populate("replyTo", "text image audio senderId isDeletedForEveryone")
+        .populate(
+          "replyTo",
+          "text image audio fileUrl fileName fileType sticker senderId isDeletedForEveryone"
+        )
         .sort({ createdAt: 1 })
         .lean(),
       Message.updateMany(
@@ -85,16 +97,19 @@ export const getMessagesByUserId = async (req, res) => {
 };
 
 // ============================================
-// 3. SEND A MESSAGE (REQUIRES ACCEPTED FRIEND & NOT BLOCKED)
+// 3. SEND A MESSAGE (TEXT, IMAGE, AUDIO, ANY FILE, STICKER)
 // ============================================
 export const sendMessage = async (req, res) => {
   try {
     const { id: userToChatId } = req.params;
-    const { text, image, audio, audioDuration, replyTo } = req.body;
+    const { text, image, audio, audioDuration, file, sticker, replyTo } = req.body;
     const sender = req.user;
     const myId = sender._id;
 
-    if ((typeof text !== "string" || !text.trim()) && !image && !audio) {
+    const cleanSticker = sanitizeSticker(sticker);
+    const trimmedText = typeof text === "string" ? text.trim() : "";
+
+    if (!trimmedText && !image && !audio && !file?.data && !cleanSticker) {
       return res.status(400).json({
         error: "Message cannot be empty",
       });
@@ -106,7 +121,6 @@ export const sendMessage = async (req, res) => {
       });
     }
 
-    // Enforce accepted conversation request check using already-loaded req.user
     const isFriend = (sender.friends || []).some(
       (id) => id.toString() === userToChatId
     );
@@ -146,6 +160,10 @@ export const sendMessage = async (req, res) => {
 
     let imageUrl = "";
     let audioUrl = "";
+    let fileUrl = "";
+    let fileName = "";
+    let fileType = "";
+    let fileSize = 0;
 
     if (image) {
       const uploadResponse = await cloudinary.uploader.upload(image);
@@ -159,20 +177,51 @@ export const sendMessage = async (req, res) => {
       audioUrl = audioUpload.secure_url;
     }
 
+    if (file?.data) {
+      const mime = file.type || "application/octet-stream";
+      fileName = file.name || "attachment";
+      fileType = mime;
+      fileSize = Number(file.size) || 0;
+
+      if (mime.startsWith("image/")) {
+        const uploadResponse = await cloudinary.uploader.upload(file.data, {
+          resource_type: "image",
+        });
+        imageUrl = uploadResponse.secure_url;
+      } else if (mime.startsWith("video/")) {
+        const uploadResponse = await cloudinary.uploader.upload(file.data, {
+          resource_type: "video",
+        });
+        fileUrl = uploadResponse.secure_url;
+      } else {
+        const uploadResponse = await cloudinary.uploader.upload(file.data, {
+          resource_type: "raw",
+          use_filename: true,
+          unique_filename: true,
+        });
+        fileUrl = uploadResponse.secure_url;
+      }
+    }
+
     const newMessage = await Message.create({
       senderId: myId,
       receiverId: userToChatId,
-      text: typeof text === "string" ? text.trim() : "",
+      text: trimmedText,
       image: imageUrl,
       audio: audioUrl,
       audioDuration: audioDuration || 0,
+      fileUrl,
+      fileName,
+      fileType,
+      fileSize,
+      sticker: cleanSticker,
       replyTo: replyTo || null,
     });
 
     if (replyTo) {
       await newMessage.populate(
         "replyTo",
-        "text image audio senderId isDeletedForEveryone"
+        "text image audio fileUrl fileName fileType sticker senderId isDeletedForEveryone"
       );
     }
 
@@ -180,6 +229,42 @@ export const sendMessage = async (req, res) => {
     if (receiverSocketId) {
       io.to(receiverSocketId).emit("newMessage", newMessage);
     }
+
+    const unreadCount = await Message.countDocuments({
+      groupId: null,
+      senderId: myId,
+      receiverId: userToChatId,
+      isRead: false,
+      deletedFor: { $ne: userToChatId },
+    });
+
+    const previewBody = trimmedText
+      ? trimmedText
+      : cleanSticker
+      ? "💟 Sent a sticker"
+      : imageUrl
+      ? "📷 Sent a photo"
+      : audioUrl
+      ? "🎤 Sent a voice message"
+      : fileUrl
+      ? `📎 ${fileName || "Sent a file"}`
+      : "New message";
+
+    const notificationTitle =
+      unreadCount > 1
+        ? `${sender.username} (${unreadCount} new messages)`
+        : sender.username;
+
+    sendPushNotificationToUser(userToChatId, {
+      type: "new_message",
+      title: notificationTitle,
+      body: previewBody,
+      icon: sender.profilePicture || "/avatar.png",
+      tag: `chat-${myId.toString()}`,
+      senderId: myId.toString(),
+      unreadCount,
+      url: `/?chat=${myId.toString()}`,
+    });
 
     return res.status(201).json({
       message: newMessage,
@@ -444,6 +529,11 @@ export const deleteMessage = async (req, res) => {
       message.image = "";
       message.audio = "";
       message.audioDuration = 0;
+      message.fileUrl = "";
+      message.fileName = "";
+      message.fileType = "";
+      message.fileSize = 0;
+      message.sticker = "";
       message.reactions = [];
       await message.save();
 
@@ -513,6 +603,10 @@ export const getChatPartners = async (req, res) => {
                 text: "$text",
                 image: "$image",
                 audio: "$audio",
+                fileUrl: "$fileUrl",
+                fileName: "$fileName",
+                fileType: "$fileType",
+                sticker: "$sticker",
                 senderId: "$senderId",
                 createdAt: "$createdAt",
                 isRead: "$isRead",
@@ -560,7 +654,7 @@ export const getChatPartners = async (req, res) => {
     const chatPartners = await User.find({
       _id: { $in: uniquePartnerIds },
     })
-      .select("-password")
+      .select("-password -pushSubscriptions")
       .lean();
 
     const enrichedPartners = chatPartners.map((partner) => {

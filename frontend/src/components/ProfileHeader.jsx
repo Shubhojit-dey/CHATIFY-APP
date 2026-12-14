@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import {
+  BellIcon,
+  BellOffIcon,
   LogOutIcon,
   VolumeOffIcon,
   Volume2Icon,
@@ -9,9 +11,16 @@ import {
   UserPenIcon,
   Trash2Icon,
 } from "lucide-react";
+import toast from "react-hot-toast";
 import { useAuthStore } from "../store/useAuthStore";
 import { useChatStore } from "../store/useChatStore";
 import EditProfileModal from "./EditProfileModal";
+import {
+  isPushSupported,
+  subscribeToPushNotifications,
+  syncExistingPushSubscription,
+  unsubscribeFromPushNotifications,
+} from "../lib/pushNotifications";
 
 const mouseClickSound = new Audio("/sounds/mouse-click.mp3");
 
@@ -21,12 +30,22 @@ function ProfileHeader() {
   const [selectedImg, setSelectedImg] = useState(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isPushEnabled, setIsPushEnabled] = useState(false);
+  const [isPushLoading, setIsPushLoading] = useState(false);
 
   const fileInputRef = useRef(null);
   const menuRef = useRef(null);
   const navigate = useNavigate();
 
-  // Close three-dot dropdown when clicking outside
+  useEffect(() => {
+    if (!isPushSupported()) return;
+    if (Notification.permission === "granted") {
+      syncExistingPushSubscription().then((ok) => {
+        if (ok) setIsPushEnabled(true);
+      });
+    }
+  }, []);
+
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (menuRef.current && !menuRef.current.contains(event.target)) {
@@ -36,6 +55,30 @@ function ProfileHeader() {
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
+
+  const handleTogglePush = async () => {
+    if (!isPushSupported()) {
+      toast.error("Push notifications are not supported in this browser");
+      return;
+    }
+
+    setIsPushLoading(true);
+    try {
+      if (isPushEnabled) {
+        await unsubscribeFromPushNotifications();
+        setIsPushEnabled(false);
+        toast.success("Mobile push notifications turned off");
+      } else {
+        await subscribeToPushNotifications();
+        setIsPushEnabled(true);
+        toast.success("Mobile push notifications enabled!");
+      }
+    } catch (error) {
+      toast.error(error.message || "Could not update notification settings");
+    } finally {
+      setIsPushLoading(false);
+    }
+  };
 
   const handleImageUpload = (e) => {
     const file = e.target.files[0];
@@ -55,6 +98,7 @@ function ProfileHeader() {
   };
 
   const handleLogout = async () => {
+    await unsubscribeFromPushNotifications();
     await logout();
     resetChatState();
   };
@@ -63,14 +107,14 @@ function ProfileHeader() {
 
   return (
     <>
-      <div className="p-5 border-b border-slate-700/50">
+      <div className="px-4 py-3.5 sm:p-5 border-b border-slate-700/50 safe-top">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             {/* AVATAR */}
             <div className="avatar online shrink-0">
               <button
                 type="button"
-                className="size-12 rounded-full overflow-hidden relative group bg-slate-700/60 flex items-center justify-center cursor-pointer"
+                className="size-11 sm:size-12 rounded-full overflow-hidden relative group bg-slate-700/60 flex items-center justify-center cursor-pointer"
                 onClick={() => fileInputRef.current.click()}
               >
                 {avatarSrc ? (
@@ -98,7 +142,7 @@ function ProfileHeader() {
 
             {/* USERNAME & ONLINE TEXT */}
             <div className="min-w-0">
-              <h3 className="text-slate-200 font-medium text-sm max-w-[130px] truncate">
+              <h3 className="text-slate-200 font-medium text-sm max-w-[125px] truncate">
                 {authUser?.username}
               </h3>
               <p className="text-slate-400 text-xs">Online</p>
@@ -106,11 +150,34 @@ function ProfileHeader() {
           </div>
 
           {/* ACTION BUTTONS */}
-          <div className="flex gap-2 items-center shrink-0">
+          <div className="flex gap-1 sm:gap-1.5 items-center shrink-0">
+            {/* PUSH NOTIFICATION TOGGLE BTN */}
+            <button
+              type="button"
+              disabled={isPushLoading}
+              onClick={handleTogglePush}
+              className={`p-2 rounded-lg transition-colors cursor-pointer ${
+                isPushEnabled
+                  ? "text-cyan-400 bg-cyan-500/15 hover:bg-cyan-500/25"
+                  : "text-slate-400 hover:text-slate-200 hover:bg-slate-700/50"
+              }`}
+              title={
+                isPushEnabled
+                  ? "Mobile push notifications ON (tap to disable)"
+                  : "Enable mobile pop-up notifications"
+              }
+            >
+              {isPushEnabled ? (
+                <BellIcon className="size-4" />
+              ) : (
+                <BellOffIcon className="size-4" />
+              )}
+            </button>
+
             {/* SOUND TOGGLE BTN */}
             <button
               type="button"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-700/50 transition-colors cursor-pointer"
+              className="p-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-700/50 transition-colors cursor-pointer"
               onClick={() => {
                 mouseClickSound.currentTime = 0;
                 mouseClickSound.play().catch((error) => console.log("Audio play failed:", error));
@@ -128,7 +195,7 @@ function ProfileHeader() {
             {/* LOGOUT BTN */}
             <button
               type="button"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-700/50 transition-colors cursor-pointer"
+              className="p-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-700/50 transition-colors cursor-pointer"
               onClick={handleLogout}
               title="Logout"
             >
@@ -140,7 +207,7 @@ function ProfileHeader() {
               <button
                 type="button"
                 onClick={() => setIsMenuOpen((prev) => !prev)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-cyan-400 hover:bg-slate-700/50 transition-colors cursor-pointer"
+                className="p-2 rounded-lg text-slate-400 hover:text-cyan-400 hover:bg-slate-700/50 transition-colors cursor-pointer"
                 title="Account options"
               >
                 <MoreVerticalIcon className="size-4" />

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
   CheckIcon,
-  ImageIcon,
+  FileTextIcon,
   MicIcon,
+  PaperclipIcon,
   PencilIcon,
   SendIcon,
+  SmileIcon,
   SquareIcon,
   Trash2Icon,
   XIcon,
@@ -13,12 +15,23 @@ import { useChatStore } from "../store/useChatStore";
 import { useAuthStore } from "../store/useAuthStore";
 import useKeyboardSound from "../hooks/useKeyboardSound";
 import VoiceMessagePlayer from "./VoiceMessagePlayer";
+import EmojiStickerPicker from "./EmojiStickerPicker";
 import toast from "react-hot-toast";
+
+const MAX_FILE_SIZE_BYTES = 18 * 1024 * 1024; // 18 MB
+
+const formatFileSize = (bytes = 0) => {
+  if (!bytes) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
 
 function MessageInput() {
   const { playRandomKeyStrokeSound } = useKeyboardSound();
   const [text, setText] = useState("");
-  const [imagePreview, setImagePreview] = useState(null);
+  const [attachedFile, setAttachedFile] = useState(null); // { data, name, type, size, previewUrl }
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
 
   // Voice note states
   const [isRecording, setIsRecording] = useState(false);
@@ -50,6 +63,7 @@ function MessageInput() {
   const activeConversationId = selectedGroup?._id || selectedUser?._id;
 
   useEffect(() => {
+    setIsPickerOpen(false);
     return () => {
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
       if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
@@ -62,7 +76,8 @@ function MessageInput() {
   useEffect(() => {
     if (editingMessage) {
       setText(editingMessage.text || "");
-      setImagePreview(null);
+      setAttachedFile(null);
+      setIsPickerOpen(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
       textInputRef.current?.focus();
     }
@@ -105,29 +120,37 @@ function MessageInput() {
     }
   };
 
-  const handleImageChange = (e) => {
+  const handleFileChange = (e) => {
     const file = e.target.files[0];
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      toast.error("Please select an image file");
+    if (file.size > MAX_FILE_SIZE_BYTES) {
+      toast.error("File must be smaller than 18 MB");
+      if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
 
     const reader = new FileReader();
     reader.onloadend = () => {
-      setImagePreview(reader.result);
+      setAttachedFile({
+        data: reader.result,
+        name: file.name,
+        type: file.type || "application/octet-stream",
+        size: file.size,
+        previewUrl: file.type.startsWith("image/") ? reader.result : null,
+      });
     };
     reader.readAsDataURL(file);
   };
 
-  const removeImage = () => {
-    setImagePreview(null);
+  const removeAttachedFile = () => {
+    setAttachedFile(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   const startRecording = async () => {
     try {
+      setIsPickerOpen(false);
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mediaRecorder = new MediaRecorder(stream);
       mediaRecorderRef.current = mediaRecorder;
@@ -190,8 +213,21 @@ function MessageInput() {
     }
   };
 
+  const handleSelectEmoji = (emoji) => {
+    setText((prev) => `${prev}${emoji}`);
+    if (isSoundEnabled) playRandomKeyStrokeSound();
+  };
+
+  const handleSelectSticker = async (stickerUrl) => {
+    setIsPickerOpen(false);
+    stopTypingImmediately();
+    if (isSoundEnabled) playRandomKeyStrokeSound();
+    await dispatchMessage({ sticker: stickerUrl });
+  };
+
   const handleSendMessage = async (e) => {
     e.preventDefault();
+    setIsPickerOpen(false);
 
     if (editingMessage) {
       const trimmed = text.trim();
@@ -206,38 +242,48 @@ function MessageInput() {
       return;
     }
 
-    if (!text.trim() && !imagePreview && !audioBlob) return;
+    if (!text.trim() && !attachedFile && !audioBlob) return;
 
     stopTypingImmediately();
     if (isSoundEnabled) playRandomKeyStrokeSound();
 
+    const fileToSend = attachedFile
+      ? {
+          data: attachedFile.data,
+          name: attachedFile.name,
+          type: attachedFile.type,
+          size: attachedFile.size,
+        }
+      : null;
+
     if (audioBlob) {
       const currentDuration = recordingSeconds;
       const blobToSend = audioBlob;
+      const currentText = text.trim();
       cancelAudio();
+      setText("");
+      removeAttachedFile();
 
       const reader = new FileReader();
       reader.onloadend = async () => {
         await dispatchMessage({
-          text: text.trim(),
-          image: imagePreview,
+          text: currentText,
+          file: fileToSend,
           audio: reader.result,
           audioDuration: currentDuration,
         });
       };
       reader.readAsDataURL(blobToSend);
-      setText("");
-      removeImage();
       return;
     }
 
     const payload = {
       text: text.trim(),
-      image: imagePreview,
+      file: fileToSend,
     };
 
     setText("");
-    removeImage();
+    removeAttachedFile();
 
     await dispatchMessage(payload);
   };
@@ -255,13 +301,25 @@ function MessageInput() {
     return selectedUser?.username || "member";
   };
 
-  const hasContentToSend = Boolean(text.trim() || imagePreview || audioBlob);
+  const hasContentToSend = Boolean(text.trim() || attachedFile || audioBlob);
 
   return (
-    <div className="p-4 border-t border-slate-700/50">
+    <div className="p-2.5 sm:p-4 border-t border-slate-700/50 bg-slate-900/70 safe-bottom relative">
+      {/* EMOJI & STICKER PICKER POPOVER */}
+      {isPickerOpen && (
+        <div className="max-w-3xl mx-auto mb-2.5 flex justify-start">
+          <EmojiStickerPicker
+            isOpen={isPickerOpen}
+            onClose={() => setIsPickerOpen(false)}
+            onSelectEmoji={handleSelectEmoji}
+            onSelectSticker={handleSelectSticker}
+          />
+        </div>
+      )}
+
       {/* EDITING MESSAGE BANNER */}
       {editingMessage && (
-        <div className="max-w-3xl mx-auto mb-3 bg-slate-800/90 border-l-4 border-amber-400 rounded-lg px-3.5 py-2 flex items-center justify-between">
+        <div className="max-w-3xl mx-auto mb-2.5 bg-slate-800/90 border-l-4 border-amber-400 rounded-lg px-3.5 py-2 flex items-center justify-between">
           <div className="min-w-0 flex items-center gap-2.5">
             <PencilIcon className="size-4 text-amber-400 shrink-0" />
             <div className="min-w-0">
@@ -284,13 +342,22 @@ function MessageInput() {
 
       {/* QUOTE-REPLY PREVIEW BANNER */}
       {replyingTo && !editingMessage && (
-        <div className="max-w-3xl mx-auto mb-3 bg-slate-800/80 border-l-4 border-cyan-400 rounded-lg px-3.5 py-2 flex items-center justify-between">
+        <div className="max-w-3xl mx-auto mb-2.5 bg-slate-800/80 border-l-4 border-cyan-400 rounded-lg px-3.5 py-2 flex items-center justify-between">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-cyan-400">
               Replying to {getReplyTargetName()}
             </p>
             <p className="text-xs text-slate-300 truncate max-w-md">
-              {replyingTo.text || (replyingTo.image ? "📷 Photo" : "🎤 Voice message")}
+              {replyingTo.text ||
+                (replyingTo.sticker
+                  ? "💟 Sticker"
+                  : replyingTo.image
+                  ? "📷 Photo"
+                  : replyingTo.audio
+                  ? "🎤 Voice message"
+                  : replyingTo.fileName
+                  ? `📎 ${replyingTo.fileName}`
+                  : "Attachment")}
             </p>
           </div>
           <button
@@ -303,29 +370,53 @@ function MessageInput() {
         </div>
       )}
 
-      {/* IMAGE ATTACHMENT PREVIEW */}
-      {imagePreview && !editingMessage && (
-        <div className="max-w-3xl mx-auto mb-3 flex items-center">
-          <div className="relative">
-            <img
-              src={imagePreview}
-              alt="Preview"
-              className="w-20 h-20 object-cover rounded-lg border border-slate-700"
-            />
-            <button
-              onClick={removeImage}
-              type="button"
-              className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-slate-800 border border-slate-600 flex items-center justify-center text-slate-200 hover:bg-slate-700 cursor-pointer"
-            >
-              <XIcon className="w-3 h-3" />
-            </button>
-          </div>
+      {/* FILE / IMAGE ATTACHMENT PREVIEW */}
+      {attachedFile && !editingMessage && (
+        <div className="max-w-3xl mx-auto mb-2.5 flex items-center">
+          {attachedFile.previewUrl ? (
+            <div className="relative">
+              <img
+                src={attachedFile.previewUrl}
+                alt={attachedFile.name}
+                className="w-20 h-20 object-cover rounded-lg border border-slate-700"
+              />
+              <button
+                onClick={removeAttachedFile}
+                type="button"
+                className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-slate-800 border border-slate-600 flex items-center justify-center text-slate-200 hover:bg-slate-700 cursor-pointer"
+              >
+                <XIcon className="w-3 h-3" />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3 bg-slate-800/90 border border-slate-700 rounded-xl px-3.5 py-2.5 max-w-full">
+              <div className="p-2 rounded-lg bg-cyan-500/15 text-cyan-400 shrink-0">
+                <FileTextIcon className="size-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-slate-200 truncate max-w-[200px] sm:max-w-xs">
+                  {attachedFile.name}
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  {formatFileSize(attachedFile.size)}
+                </p>
+              </div>
+              <button
+                onClick={removeAttachedFile}
+                type="button"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-700/60 transition cursor-pointer shrink-0"
+                title="Remove file"
+              >
+                <XIcon className="size-4" />
+              </button>
+            </div>
+          )}
         </div>
       )}
 
       {/* RECORDED VOICE NOTE PREVIEW */}
       {audioUrl && !isRecording && !editingMessage && (
-        <div className="max-w-3xl mx-auto mb-3 flex items-center justify-between gap-3 bg-slate-800/70 border border-slate-700/60 rounded-lg px-3.5 py-1.5">
+        <div className="max-w-3xl mx-auto mb-2.5 flex items-center justify-between gap-3 bg-slate-800/70 border border-slate-700/60 rounded-lg px-3.5 py-1.5">
           <VoiceMessagePlayer src={audioUrl} duration={recordingSeconds} isMine={false} />
           <button
             type="button"
@@ -368,7 +459,25 @@ function MessageInput() {
           </div>
         </div>
       ) : (
-        <form onSubmit={handleSendMessage} className="max-w-3xl mx-auto flex space-x-3">
+        <form
+          onSubmit={handleSendMessage}
+          className="max-w-3xl mx-auto flex items-center gap-1.5 sm:gap-2.5"
+        >
+          {/* EMOJI & STICKER BUTTON */}
+          <button
+            type="button"
+            onClick={() => setIsPickerOpen((prev) => !prev)}
+            className={`p-2.5 rounded-lg border transition-colors cursor-pointer shrink-0 ${
+              isPickerOpen
+                ? "bg-cyan-500/20 border-cyan-500/50 text-cyan-400"
+                : "bg-slate-800/60 border-slate-700/50 text-slate-400 hover:text-cyan-400"
+            }`}
+            title="Emojis & Stickers"
+          >
+            <SmileIcon className="size-5" />
+          </button>
+
+          {/* TEXT INPUT */}
           <input
             ref={textInputRef}
             type="text"
@@ -379,9 +488,14 @@ function MessageInput() {
               if (isSoundEnabled) playRandomKeyStrokeSound();
             }}
             onKeyDown={(e) => {
-              if (e.key === "Escape" && editingMessage) {
-                e.stopPropagation();
-                handleCancelEdit();
+              if (e.key === "Escape") {
+                if (isPickerOpen) {
+                  e.stopPropagation();
+                  setIsPickerOpen(false);
+                } else if (editingMessage) {
+                  e.stopPropagation();
+                  handleCancelEdit();
+                }
               }
             }}
             placeholder={
@@ -389,65 +503,67 @@ function MessageInput() {
                 ? "Edit your message..."
                 : selectedGroup
                 ? `Message #${selectedGroup.name}...`
-                : "Type your message..."
+                : "Type a message..."
             }
-            className={`flex-1 bg-slate-800/50 border rounded-lg py-2.5 px-4 text-slate-200 placeholder-slate-400 focus:outline-none transition ${
+            className={`flex-1 min-w-0 bg-slate-800/60 border rounded-lg py-2.5 px-3 sm:px-4 text-sm sm:text-base text-slate-200 placeholder-slate-400 focus:outline-none transition ${
               editingMessage
                 ? "border-amber-500/60 focus:border-amber-400"
                 : "border-slate-700/50 focus:border-cyan-500"
             }`}
           />
 
+          {/* ALL-FILES ATTACHMENT BUTTON */}
           {!editingMessage && (
             <>
               <input
                 type="file"
-                accept="image/*"
+                accept="*/*"
                 ref={fileInputRef}
-                onChange={handleImageChange}
+                onChange={handleFileChange}
                 className="hidden"
               />
 
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className={`bg-slate-800/50 border border-slate-700/50 rounded-lg px-4 transition-colors cursor-pointer ${
-                  imagePreview
+                className={`p-2.5 sm:px-3.5 bg-slate-800/60 border rounded-lg transition-colors cursor-pointer shrink-0 ${
+                  attachedFile
                     ? "text-cyan-400 border-cyan-500/50"
-                    : "text-slate-400 hover:text-slate-200"
+                    : "border-slate-700/50 text-slate-400 hover:text-slate-200"
                 }`}
-                title="Attach image"
+                title="Attach any file (PDF, Document, Photo, Video, ZIP, Audio)"
               >
-                <ImageIcon className="w-5 h-5" />
+                <PaperclipIcon className="size-5" />
               </button>
             </>
           )}
 
+          {/* SEND / SAVE / RECORD BUTTON */}
           {editingMessage ? (
             <button
               type="submit"
               disabled={!text.trim()}
-              className="bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 rounded-lg px-4 py-2.5 font-semibold hover:from-amber-400 hover:to-amber-500 transition-all disabled:opacity-40 cursor-pointer"
+              className="bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 rounded-lg p-2.5 sm:px-4 font-semibold hover:from-amber-400 hover:to-amber-500 transition-all disabled:opacity-40 cursor-pointer shrink-0"
               title="Save edit"
             >
-              <CheckIcon className="w-5 h-5" />
+              <CheckIcon className="size-5" />
             </button>
           ) : hasContentToSend ? (
             <button
               type="submit"
-              className="bg-gradient-to-r from-cyan-500 to-cyan-600 text-white rounded-lg px-4 py-2.5 font-medium hover:from-cyan-600 hover:to-cyan-700 transition-all cursor-pointer"
+              className="bg-gradient-to-r from-cyan-500 to-cyan-600 text-white rounded-lg p-2.5 sm:px-4 font-medium hover:from-cyan-600 hover:to-cyan-700 transition-all cursor-pointer shrink-0"
               title="Send message"
             >
-              <SendIcon className="w-5 h-5" />
+              <SendIcon className="size-5" />
             </button>
           ) : (
             <button
               type="button"
               onClick={startRecording}
-              className="bg-slate-800/50 border border-slate-700/50 hover:border-cyan-500/50 text-slate-300 hover:text-cyan-400 rounded-lg px-4 py-2.5 transition-all cursor-pointer"
+              className="bg-slate-800/60 border border-slate-700/50 hover:border-cyan-500/50 text-slate-300 hover:text-cyan-400 rounded-lg p-2.5 sm:px-4 transition-all cursor-pointer shrink-0"
               title="Record voice note"
             >
-              <MicIcon className="w-5 h-5" />
+              <MicIcon className="size-5" />
             </button>
           )}
         </form>

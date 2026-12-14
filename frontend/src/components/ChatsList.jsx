@@ -30,8 +30,11 @@ const getDirectPreviewText = (lastMessage, myId) => {
   const isMine = lastMessage.senderId?.toString() === myId?.toString();
   const prefix = isMine ? "You: " : "";
 
+  if (lastMessage.sticker && !lastMessage.text) return `${prefix}💟 Sticker`;
   if (lastMessage.image && !lastMessage.text) return `${prefix}📷 Photo`;
   if (lastMessage.audio && !lastMessage.text) return `${prefix}🎤 Voice message`;
+  if (lastMessage.fileUrl && !lastMessage.text)
+    return `${prefix}📎 ${lastMessage.fileName || "File"}`;
   if (lastMessage.text) return `${prefix}${lastMessage.text}`;
 
   return "Message";
@@ -46,8 +49,11 @@ const getGroupPreviewText = (lastMessage, myId) => {
     ? "You: "
     : `${lastMessage.senderName || "Member"}: `;
 
+  if (lastMessage.sticker && !lastMessage.text) return `${senderPrefix}💟 Sticker`;
   if (lastMessage.image && !lastMessage.text) return `${senderPrefix}📷 Photo`;
   if (lastMessage.audio && !lastMessage.text) return `${senderPrefix}🎤 Voice message`;
+  if (lastMessage.fileUrl && !lastMessage.text)
+    return `${senderPrefix}📎 ${lastMessage.fileName || "File"}`;
   if (lastMessage.text) return `${senderPrefix}${lastMessage.text}`;
 
   return "Message";
@@ -66,7 +72,9 @@ function ChatsList() {
     typingUsers,
     groupTypingUsers,
     searchQuery,
+    friends,
     blockedUsers,
+    blockedByUsers,
   } = useChatStore();
   const { onlineUsers, authUser } = useAuthStore();
   const [filterType, setFilterType] = useState("all");
@@ -113,7 +121,6 @@ function ChatsList() {
 
   return (
     <>
-      {/* FILTER PILLS WHEN GROUPS EXIST */}
       {groups.length > 0 && (
         <div className="flex items-center gap-1.5 pb-1">
           {[
@@ -167,7 +174,6 @@ function ChatsList() {
                 }`}
               >
                 <div className="flex items-center gap-3">
-                  {/* GROUP AVATAR */}
                   <div className="relative shrink-0">
                     <div className="size-11 rounded-full bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center overflow-hidden">
                       {group.avatar ? (
@@ -182,7 +188,6 @@ function ChatsList() {
                     </div>
                   </div>
 
-                  {/* GROUP NAME, PREVIEW & UNREAD BADGE */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
@@ -243,10 +248,13 @@ function ChatsList() {
           }
 
           const chat = item.data;
-          const isOnline = onlineUsers.includes(chat._id);
+          const isFriend = friends.includes(chat._id);
+          const isBlockedByMe = blockedUsers.includes(chat._id);
+          const isBlockedByThem = blockedByUsers.includes(chat._id);
+          const isBlocked = isBlockedByMe || isBlockedByThem;
+          const isOnline = isFriend && !isBlocked && onlineUsers.includes(chat._id);
           const isSelected = selectedUser?._id === chat._id;
-          const isTyping = typingUsers.includes(chat._id);
-          const isBlocked = blockedUsers.includes(chat._id);
+          const isTyping = isFriend && !isBlocked && typingUsers.includes(chat._id);
           const unreadCount = chat.unreadCount || 0;
 
           return (
@@ -262,8 +270,7 @@ function ChatsList() {
               onClick={() => setSelectedUser(chat)}
             >
               <div className="flex items-center gap-3">
-                {/* AVATAR */}
-                <div className={`avatar ${isOnline && !isBlocked ? "online" : "offline"} shrink-0`}>
+                <div className={`avatar ${isOnline ? "online" : ""} shrink-0`}>
                   <div className="size-11 rounded-full bg-slate-700/60 flex items-center justify-center overflow-hidden">
                     {chat.profilePicture ? (
                       <img
@@ -277,7 +284,6 @@ function ChatsList() {
                   </div>
                 </div>
 
-                {/* NAME, TIMESTAMP, LAST-MESSAGE PREVIEW & UNREAD BADGE */}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
                     <h4
@@ -304,7 +310,7 @@ function ChatsList() {
                   </div>
 
                   <div className="flex items-center justify-between gap-2 mt-0.5">
-                    {isBlocked ? (
+                    {isBlockedByMe ? (
                       <p className="text-red-400 text-xs truncate">Blocked</p>
                     ) : isTyping ? (
                       <p className="text-cyan-400 text-xs font-medium animate-pulse truncate">

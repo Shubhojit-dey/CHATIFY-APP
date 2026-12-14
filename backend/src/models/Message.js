@@ -25,13 +25,35 @@ const messageSchema = new mongoose.Schema(
     },
     image: {
       type: String,
+      default: "",
     },
     audio: {
       type: String,
+      default: "",
     },
     audioDuration: {
       type: Number,
       default: 0,
+    },
+    fileUrl: {
+      type: String,
+      default: "",
+    },
+    fileName: {
+      type: String,
+      default: "",
+    },
+    fileType: {
+      type: String,
+      default: "",
+    },
+    fileSize: {
+      type: Number,
+      default: 0,
+    },
+    sticker: {
+      type: String,
+      default: "",
     },
     isRead: {
       type: Boolean,

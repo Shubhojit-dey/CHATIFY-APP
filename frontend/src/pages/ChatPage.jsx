@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { SearchIcon, UsersIcon, XIcon } from "lucide-react";
 import { useChatStore } from "../store/useChatStore";
 import { useAuthStore } from "../store/useAuthStore";
@@ -17,6 +18,13 @@ import CreateGroupModal from "../components/CreateGroupModal";
 function ChatPage() {
   const {
     activeTab,
+    setActiveTab,
+    chats,
+    groups,
+    allContacts,
+    getAllContacts,
+    setSelectedUser,
+    setSelectedGroup,
     selectedUser,
     selectedGroup,
     searchQuery,
@@ -27,6 +35,7 @@ function ChatPage() {
   } = useChatStore();
   const { socket } = useAuthStore();
   const [isCreateGroupOpen, setIsCreateGroupOpen] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
     getFriendOverview();
@@ -37,22 +46,100 @@ function ChatPage() {
     subscribeToGlobalEvents();
   }, [socket, subscribeToGlobalEvents]);
 
+  useEffect(() => {
+    const tabParam = searchParams.get("tab");
+    const chatUserId = searchParams.get("chat");
+    const groupId = searchParams.get("group");
+
+    if (tabParam === "requests") {
+      setActiveTab("requests");
+      setSearchParams({}, { replace: true });
+      return;
+    }
+
+    if (groupId && groups.length > 0) {
+      const targetGroup = groups.find((g) => g._id === groupId);
+      if (targetGroup) {
+        setActiveTab("chats");
+        setSelectedGroup(targetGroup);
+        setSearchParams({}, { replace: true });
+        return;
+      }
+    }
+
+    if (chatUserId) {
+      const targetUser =
+        chats.find((c) => c._id === chatUserId) ||
+        allContacts.find((c) => c._id === chatUserId);
+
+      if (targetUser) {
+        setActiveTab("chats");
+        setSelectedUser(targetUser);
+        setSearchParams({}, { replace: true });
+      } else if (allContacts.length === 0) {
+        getAllContacts();
+      }
+    }
+  }, [
+    searchParams,
+    setSearchParams,
+    setActiveTab,
+    setSelectedUser,
+    setSelectedGroup,
+    chats,
+    groups,
+    allContacts,
+    getAllContacts,
+  ]);
+
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+
+    const handleServiceWorkerMessage = (event) => {
+      if (event.data?.type !== "CHATIFY_NOTIFICATION_CLICK") return;
+      const { type, senderId, groupId } = event.data.data || {};
+
+      if (type === "friend_request") {
+        setActiveTab("requests");
+        getFriendOverview();
+      } else if (groupId) {
+        const targetGroup = useChatStore.getState().groups.find((g) => g._id === groupId);
+        if (targetGroup) {
+          setActiveTab("chats");
+          setSelectedGroup(targetGroup);
+        }
+      } else if (senderId) {
+        const targetUser =
+          useChatStore.getState().chats.find((c) => c._id === senderId) ||
+          useChatStore.getState().allContacts.find((c) => c._id === senderId);
+        if (targetUser) {
+          setActiveTab("chats");
+          setSelectedUser(targetUser);
+        }
+      }
+    };
+
+    navigator.serviceWorker.addEventListener("message", handleServiceWorkerMessage);
+    return () =>
+      navigator.serviceWorker.removeEventListener("message", handleServiceWorkerMessage);
+  }, [setActiveTab, setSelectedUser, setSelectedGroup, getFriendOverview]);
+
   const hasActiveConversation = Boolean(selectedUser || selectedGroup);
 
   return (
-    <div className="relative w-full max-w-6xl h-[calc(100dvh-2rem)] md:h-[800px] md:max-h-[90vh]">
+    <div className="relative w-full max-w-6xl h-full md:h-[800px] md:max-h-[90vh]">
       <BorderAnimatedContainer className="w-full h-full flex">
         {/* LEFT SIDEBAR: Full width on mobile when no chat is open; fixed 320px on desktop */}
         <div
           className={`${
             hasActiveConversation ? "hidden md:flex" : "flex"
-          } w-full md:w-80 bg-slate-800/50 backdrop-blur-sm flex-col border-r border-slate-700/50`}
+          } w-full md:w-80 bg-slate-800/50 backdrop-blur-sm flex-col border-r border-slate-700/50 h-full`}
         >
           <ProfileHeader />
           <ActiveTabSwitch />
 
           {/* SEARCH BAR + NEW GROUP BUTTON */}
-          <div className="px-4 pt-2 pb-1 flex items-center gap-2">
+          <div className="px-3 sm:px-4 pt-2 pb-1 flex items-center gap-2">
             <div className="relative flex items-center flex-1">
               <SearchIcon className="size-4 text-slate-400 absolute left-3 pointer-events-none" />
               <input
@@ -78,13 +165,13 @@ function ChatPage() {
               type="button"
               onClick={() => setIsCreateGroupOpen(true)}
               title="Create new group chat"
-              className="p-2 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-400 transition cursor-pointer shrink-0"
+              className="p-2.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-400 transition cursor-pointer shrink-0"
             >
               <UsersIcon className="size-4" />
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 space-y-2">
+          <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2 safe-bottom">
             {activeTab === "chats" && (
               <ChatsList onOpenCreateGroup={() => setIsCreateGroupOpen(true)} />
             )}
@@ -97,7 +184,7 @@ function ChatPage() {
         <div
           className={`${
             !hasActiveConversation ? "hidden md:flex" : "flex"
-          } flex-1 flex-col bg-slate-900/50 backdrop-blur-sm min-w-0`}
+          } flex-1 flex-col bg-slate-900/50 backdrop-blur-sm min-w-0 h-full`}
         >
           {hasActiveConversation ? <ChatContainer /> : <NoConversationPlaceholder />}
         </div>

@@ -19,6 +19,7 @@ function GroupInfoModal({ isOpen, onClose }) {
     selectedGroup,
     allContacts,
     getAllContacts,
+    friends,
     blockedUsers,
     blockedByUsers,
     updateGroupInfo,
@@ -124,7 +125,6 @@ function GroupInfoModal({ isOpen, onClose }) {
         className="bg-slate-800 border border-slate-700 rounded-2xl p-6 w-full max-w-md shadow-2xl space-y-5 max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* HEADER */}
         <div className="flex items-center justify-between border-b border-slate-700/60 pb-3 shrink-0">
           <h3 className="text-slate-100 font-semibold text-base">Group Details</h3>
           <button
@@ -137,7 +137,6 @@ function GroupInfoModal({ isOpen, onClose }) {
         </div>
 
         <div className="space-y-5 overflow-y-auto pr-1 flex-1">
-          {/* GROUP IDENTITY / ADMIN EDIT */}
           {isAdmin ? (
             <form onSubmit={handleSaveInfo} className="space-y-3">
               <div className="flex items-center gap-3.5">
@@ -229,7 +228,6 @@ function GroupInfoModal({ isOpen, onClose }) {
             </div>
           )}
 
-          {/* MEMBERS LIST HEADER */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
@@ -248,7 +246,6 @@ function GroupInfoModal({ isOpen, onClose }) {
               )}
             </div>
 
-            {/* ADD MEMBERS DRAWER */}
             {isAdmin && showAddMembers && (
               <div className="bg-slate-900/70 border border-cyan-500/30 rounded-xl p-3 space-y-2.5">
                 <div className="max-h-32 overflow-y-auto space-y-1">
@@ -287,7 +284,6 @@ function GroupInfoModal({ isOpen, onClose }) {
               </div>
             )}
 
-            {/* CURRENT MEMBERS */}
             <div className="space-y-1.5 max-h-52 overflow-y-auto">
               {members.map((member) => {
                 const mId = typeof member === "object" ? member._id : member;
@@ -296,7 +292,12 @@ function GroupInfoModal({ isOpen, onClose }) {
                 const mPic =
                   typeof member === "object" ? member.profilePicture : "";
                 const isMemberAdmin = mId === adminId;
-                const isOnline = onlineUsers.includes(mId);
+                const isMe = mId === authUser?._id;
+                const isFriend = friends.includes(mId);
+                const isBlocked =
+                  blockedUsers.includes(mId) || blockedByUsers.includes(mId);
+                const isOnline =
+                  isMe || (isFriend && !isBlocked && onlineUsers.includes(mId));
 
                 return (
                   <div
@@ -304,7 +305,7 @@ function GroupInfoModal({ isOpen, onClose }) {
                     className="flex items-center justify-between p-2 rounded-lg bg-slate-900/40 border border-slate-700/40"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className={`avatar ${isOnline ? "online" : "offline"} shrink-0`}>
+                      <div className={`avatar ${isOnline ? "online" : ""} shrink-0`}>
                         <div className="size-9 rounded-full bg-slate-700/60 flex items-center justify-center overflow-hidden">
                           {mPic ? (
                             <img
@@ -320,7 +321,7 @@ function GroupInfoModal({ isOpen, onClose }) {
 
                       <div className="min-w-0">
                         <p className="text-xs font-medium text-slate-200 truncate">
-                          {mId === authUser?._id ? `${mName} (You)` : mName}
+                          {isMe ? `${mName} (You)` : mName}
                         </p>
                         {isMemberAdmin && (
                           <span className="inline-flex items-center gap-1 text-[10px] text-amber-400 font-medium">
@@ -346,7 +347,6 @@ function GroupInfoModal({ isOpen, onClose }) {
             </div>
           </div>
 
-          {/* DANGER / LEAVE ACTIONS */}
           <div className="pt-3 border-t border-slate-700/60 flex flex-col gap-2">
             <button
               type="button"

@@ -14,6 +14,21 @@
   }
 }
 
+html,
+body,
+#root {
+  height: 100%;
+  overscroll-behavior-y: none;
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
 .animated-border {
   background:
     linear-gradient(45deg, #0f172a, #1e293b 50%, #0f172a) padding-box,
@@ -27,4 +42,11 @@
     ) border-box;
   border: 1.5px solid transparent;
   animation: border-spin 4s linear infinite;
+}
+
+@media (max-width: 767px) {
+  .animated-border {
+    border-radius: 0;
+    border-width: 0;
+  }
 }

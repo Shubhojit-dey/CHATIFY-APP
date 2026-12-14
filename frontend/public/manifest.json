@@ -1,0 +1,21 @@
+{
+  "name": "Chatify",
+  "short_name": "Chatify",
+  "description": "Real-time messaging, file sharing, and group chat app",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/avatar.png",
+      "sizes": "256x256",
+      "type": "image/png"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
