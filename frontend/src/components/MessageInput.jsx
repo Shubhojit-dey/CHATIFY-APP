@@ -309,7 +309,7 @@ function MessageInput() {
   const hasContentToSend = Boolean(text.trim() || attachedFile || audioBlob);
 
   return (
-    <div className="p-2.5 sm:p-4 border-t border-slate-700/50 bg-slate-900/70 safe-bottom relative">
+    <div className="pt-2.5 px-2.5 sm:pt-4 sm:px-4 border-t border-slate-700/50 bg-slate-900 safe-bottom relative">
       {/* EMOJI & STICKER PICKER POPOVER */}
       {isPickerOpen && (
         <div className="max-w-3xl mx-auto mb-2.5 flex justify-start">

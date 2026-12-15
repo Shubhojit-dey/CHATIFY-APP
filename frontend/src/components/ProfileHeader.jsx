@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import {
   BellIcon,
   BellOffIcon,
+  BellRingIcon,
   LogOutIcon,
   VolumeOffIcon,
   Volume2Icon,
@@ -17,6 +18,7 @@ import { useChatStore } from "../store/useChatStore";
 import EditProfileModal from "./EditProfileModal";
 import {
   isPushSupported,
+  sendTestPushNotification,
   subscribeToPushNotifications,
   syncExistingPushSubscription,
   unsubscribeFromPushNotifications,
@@ -66,16 +68,29 @@ function ProfileHeader() {
       if (isPushEnabled) {
         await unsubscribeFromPushNotifications();
         setIsPushEnabled(false);
-        toast.success("Mobile push notifications turned off");
+        toast.success("Push notifications turned off");
       } else {
         await subscribeToPushNotifications();
         setIsPushEnabled(true);
-        toast.success("Mobile push notifications enabled!");
+        toast.success("Push notifications enabled");
       }
     } catch (error) {
       toast.error(error.message || "Could not update notification settings");
     } finally {
       setIsPushLoading(false);
+    }
+  };
+
+  const handleTestNotification = async () => {
+    try {
+      if (!isPushEnabled) {
+        await subscribeToPushNotifications();
+        setIsPushEnabled(true);
+      }
+      await sendTestPushNotification();
+      toast.success("Test notification sent");
+    } catch (error) {
+      toast.error(error.response?.data?.error || error.message || "Could not send test alert");
     }
   };
 
@@ -106,7 +121,7 @@ function ProfileHeader() {
 
   return (
     <>
-      <div className="px-4 py-3.5 sm:p-5 border-b border-slate-700/50 safe-top">
+      <div className="bg-slate-900 md:bg-transparent px-4 pb-3.5 sm:px-5 sm:pb-5 border-b border-slate-700/50 safe-top">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div className="avatar online shrink-0">
@@ -158,8 +173,8 @@ function ProfileHeader() {
               }`}
               title={
                 isPushEnabled
-                  ? "Mobile push notifications ON (tap to disable)"
-                  : "Enable mobile pop-up notifications"
+                  ? "Push notifications ON (tap to disable)"
+                  : "Enable push notifications"
               }
             >
               {isPushEnabled ? (
@@ -219,6 +234,18 @@ function ProfileHeader() {
                   >
                     <UserPenIcon className="size-4 text-cyan-400 shrink-0" />
                     <span>Edit user details</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMenuOpen(false);
+                      handleTestNotification();
+                    }}
+                    className="w-full px-3.5 py-2.5 text-left text-xs font-medium text-slate-200 hover:bg-slate-700/70 flex items-center gap-2.5 transition cursor-pointer"
+                  >
+                    <BellRingIcon className="size-4 text-cyan-400 shrink-0" />
+                    <span>Test notification</span>
                   </button>
 
                   <div className="my-1 border-t border-slate-700/60" />

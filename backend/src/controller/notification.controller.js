@@ -1,4 +1,5 @@
 import User from "../models/User.js";
+import { sendPushNotificationToUser } from "../lib/webPush.js";
 
 export const getVapidPublicKey = (req, res) => {
   const publicKey = process.env.VAPID_PUBLIC_KEY || "";
@@ -36,7 +37,7 @@ export const subscribePush = async (req, res) => {
       $push: {
         pushSubscriptions: {
           $each: [cleanSub],
-          $slice: -5,
+          $slice: -10,
         },
       },
     });
@@ -63,5 +64,30 @@ export const unsubscribePush = async (req, res) => {
   } catch (error) {
     console.error("Error removing push subscription:", error);
     return res.status(500).json({ error: "Internal server error" });
+  }
+};
+
+export const sendTestNotification = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const result = await sendPushNotificationToUser(userId, {
+      type: "new_message",
+      title: "Chatify",
+      body: "Push notifications are active on this device.",
+      icon: "/App_logo.jpeg",
+      tag: `test-${Date.now()}`,
+      url: "/",
+    });
+
+    if (result.sent === 0) {
+      return res.status(400).json({
+        error: "No active push subscription found. Tap the bell icon to enable notifications.",
+      });
+    }
+
+    return res.status(200).json({ success: true, sent: result.sent });
+  } catch (error) {
+    console.error("Error sending test notification:", error);
+    return res.status(500).json({ error: "Failed to send test notification" });
   }
 };

@@ -38,11 +38,13 @@ export async function subscribeToPushNotifications() {
     throw new Error("Server VAPID public key is missing.");
   }
 
+  const applicationServerKey = urlBase64ToUint8Array(data.publicKey);
   let subscription = await registration.pushManager.getSubscription();
+
   if (!subscription) {
     subscription = await registration.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(data.publicKey),
+      applicationServerKey,
     });
   }
 
@@ -63,11 +65,13 @@ export async function syncExistingPushSubscription() {
     const { data } = await axiosInstance.get("/notifications/vapid-public-key");
     if (!data?.publicKey) return false;
 
+    const applicationServerKey = urlBase64ToUint8Array(data.publicKey);
     let subscription = await registration.pushManager.getSubscription();
+
     if (!subscription) {
       subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(data.publicKey),
+        applicationServerKey,
       });
     }
 
@@ -97,4 +101,9 @@ export async function unsubscribeFromPushNotifications() {
   } catch (error) {
     console.error("Unsubscribe push error:", error);
   }
+}
+
+export async function sendTestPushNotification() {
+  const { data } = await axiosInstance.post("/notifications/test");
+  return data;
 }

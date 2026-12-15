@@ -153,7 +153,7 @@ function ChatPage() {
         <div
           className={`${
             hasActiveConversation ? "hidden md:flex" : "flex"
-          } w-full md:w-80 bg-slate-800/50 backdrop-blur-sm flex-col border-r border-slate-700/50 h-full`}
+          } w-full md:w-80 bg-slate-900 md:bg-slate-800/50 md:backdrop-blur-sm flex-col border-r border-slate-700/50 h-full`}
         >
           <ProfileHeader />
           <ActiveTabSwitch />
@@ -166,7 +166,7 @@ function ChatPage() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search by name..."
-                className="w-full bg-slate-900/60 border border-slate-700/60 rounded-lg py-2 pl-9 pr-8 text-sm text-slate-200 placeholder-slate-400 focus:outline-none focus:border-cyan-500 transition"
+                className="w-full bg-slate-800/80 md:bg-slate-900/60 border border-slate-700/60 rounded-lg py-2 pl-9 pr-8 text-sm text-slate-200 placeholder-slate-400 focus:outline-none focus:border-cyan-500 transition"
               />
               {searchQuery && (
                 <button
@@ -202,7 +202,7 @@ function ChatPage() {
         <div
           className={`${
             !hasActiveConversation ? "hidden md:flex" : "flex"
-          } flex-1 flex-col bg-slate-900/50 backdrop-blur-sm min-w-0 h-full`}
+          } flex-1 flex-col bg-slate-900 md:bg-slate-900/50 md:backdrop-blur-sm min-w-0 h-full`}
         >
           {hasActiveConversation ? <ChatContainer /> : <NoConversationPlaceholder />}
         </div>

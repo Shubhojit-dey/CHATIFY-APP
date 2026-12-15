@@ -7,13 +7,13 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("push", (event) => {
-  if (!event.data) return;
-
   let payload = {};
-  try {
-    payload = event.data.json();
-  } catch {
-    payload = { title: "Chatify", body: event.data.text() };
+  if (event.data) {
+    try {
+      payload = event.data.json();
+    } catch {
+      payload = { title: "Chatify", body: event.data.text() };
+    }
   }
 
   const title = payload.title || "Chatify";
@@ -25,42 +25,26 @@ self.addEventListener("push", (event) => {
     requestId: payload.requestId || null,
   };
 
-  const resolvedIcon =
-    payload.icon && payload.icon !== "/avatar.png"
-      ? payload.icon
-      : "/App_logo.jpeg";
-
   const options = {
-    body: payload.body || "You have a new notification",
-    icon: resolvedIcon,
+    body: payload.body || "New message received",
+    icon: "/App_logo.jpeg",
     badge: "/App_logo.jpeg",
     tag: payload.tag || "chatify-notification",
     renotify: true,
     silent: false,
-    vibrate: [300, 100, 300, 100, 300],
+    vibrate: [200, 100, 200],
     data,
   };
 
   if (data.type === "friend_request" && data.requestId) {
     options.actions = [
       { action: "accept", title: "Accept" },
-      { action: "deny", title: "Deny" },
+      { action: "deny", title: "Decline" },
     ];
     options.requireInteraction = true;
   }
 
-  event.waitUntil(
-    self.clients
-      .matchAll({ type: "window", includeUncontrolled: true })
-      .then((clientList) => {
-        const isAppVisibleAndFocused = clientList.some(
-          (client) => client.focused && client.visibilityState === "visible"
-        );
-        if (isAppVisibleAndFocused) return;
-
-        return self.registration.showNotification(title, options);
-      })
-  );
+  event.waitUntil(self.registration.showNotification(title, options));
 });
 
 self.addEventListener("notificationclick", (event) => {
@@ -88,8 +72,8 @@ self.addEventListener("notificationclick", (event) => {
       })
         .then((res) => {
           if (res.ok && action === "accept") {
-            return self.registration.showNotification("Conversation Accepted", {
-              body: "Tap to start chatting now",
+            return self.registration.showNotification("Connection Accepted", {
+              body: "Tap to open the conversation",
               icon: "/App_logo.jpeg",
               badge: "/App_logo.jpeg",
               silent: false,

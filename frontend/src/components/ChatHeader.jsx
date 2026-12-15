@@ -66,7 +66,6 @@ function ChatHeader() {
   const [showGroupInfo, setShowGroupInfo] = useState(false);
   const [, setTick] = useState(0);
 
-  // Refresh relative "last seen just now" text every 30 seconds
   useEffect(() => {
     const interval = setInterval(() => setTick((t) => t + 1), 30000);
     return () => clearInterval(interval);
@@ -108,7 +107,7 @@ function ChatHeader() {
 
     return (
       <>
-        <div className="flex justify-between items-center bg-slate-800/50 border-b border-slate-700/50 max-h-[84px] px-3 sm:px-6 py-3 sm:py-4 safe-top">
+        <div className="flex justify-between items-center bg-slate-900 md:bg-slate-800/50 border-b border-slate-700/50 px-3 sm:px-6 pb-3 sm:pb-4 safe-top shrink-0">
           <div
             onClick={() => setShowGroupInfo(true)}
             className="flex items-center space-x-2.5 sm:space-x-3 min-w-0 cursor-pointer group"
@@ -206,7 +205,7 @@ function ChatHeader() {
 
   return (
     <>
-      <div className="flex justify-between items-center bg-slate-800/50 border-b border-slate-700/50 max-h-[84px] px-3 sm:px-6 py-3 sm:py-4 safe-top">
+      <div className="flex justify-between items-center bg-slate-900 md:bg-slate-800/50 border-b border-slate-700/50 px-3 sm:px-6 pb-3 sm:pb-4 safe-top shrink-0">
         <div className="flex items-center space-x-2.5 sm:space-x-3 min-w-0">
           <button
             type="button"
@@ -302,7 +301,7 @@ function ChatHeader() {
               Block {selectedUser.username}?
             </h4>
             <p className="text-slate-400 text-xs leading-relaxed">
-              Blocked users will not be able to send you messages or conversation requests. You can unblock them anytime.
+              Blocked users will not be able to send you messages or connection requests. You can unblock them anytime.
             </p>
 
             <div className="flex justify-end gap-2 pt-2">
