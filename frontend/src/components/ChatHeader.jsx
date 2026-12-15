@@ -12,6 +12,40 @@ import { useChatStore } from "../store/useChatStore";
 import { useAuthStore } from "../store/useAuthStore";
 import GroupInfoModal from "./GroupInfoModal";
 
+const formatLastSeen = (dateString) => {
+  if (!dateString) return "Offline";
+  const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return "Offline";
+
+  const now = new Date();
+  const diffSeconds = Math.floor((now - date) / 1000);
+
+  if (diffSeconds < 60) {
+    return "last seen just now";
+  }
+
+  const timeStr = date.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  if (date.toDateString() === now.toDateString()) {
+    return `last seen today at ${timeStr}`;
+  }
+
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) {
+    return `last seen yesterday at ${timeStr}`;
+  }
+
+  const dateStr = date.toLocaleDateString([], {
+    month: "short",
+    day: "numeric",
+  });
+  return `last seen ${dateStr} at ${timeStr}`;
+};
+
 function ChatHeader() {
   const {
     selectedUser,
@@ -195,9 +229,11 @@ function ChatHeader() {
               <p className="text-cyan-400 text-xs sm:text-sm font-medium animate-pulse">
                 typing...
               </p>
+            ) : isOnline ? (
+              <p className="text-emerald-400 text-xs sm:text-sm font-medium">Online</p>
             ) : (
-              <p className="text-slate-400 text-xs sm:text-sm">
-                {isOnline ? "Online" : "Offline"}
+              <p className="text-slate-400 text-xs truncate">
+                {formatLastSeen(selectedUser.lastSeen)}
               </p>
             )}
           </div>

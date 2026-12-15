@@ -14,6 +14,7 @@ import ChatContainer from "../components/ChatContainer";
 import NoConversationPlaceholder from "../components/NoConversationPlaceholder";
 import ImageLightbox from "../components/ImageLightbox";
 import CreateGroupModal from "../components/CreateGroupModal";
+import NotificationPermissionModal from "../components/NotificationPermissionModal";
 
 function ChatPage() {
   const {
@@ -49,7 +50,6 @@ function ChatPage() {
     subscribeToGlobalEvents();
   }, [socket, subscribeToGlobalEvents]);
 
-  // Capture ?chat=, ?group=, or ?tab=requests when opened from a notification
   useEffect(() => {
     const tabParam = searchParams.get("tab");
     const chatUserId = searchParams.get("chat");
@@ -76,7 +76,6 @@ function ChatPage() {
     }
   }, [searchParams, setSearchParams, setActiveTab, getFriendOverview]);
 
-  // Capture notification clicks when the app is already open in the background
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
 
@@ -101,7 +100,6 @@ function ChatPage() {
       navigator.serviceWorker.removeEventListener("message", handleServiceWorkerMessage);
   }, [setActiveTab, getFriendOverview]);
 
-  // Resolve and open the target chat or group once user/group data is loaded
   useEffect(() => {
     if (!pendingTarget) return;
 
@@ -152,7 +150,6 @@ function ChatPage() {
   return (
     <div className="relative w-full max-w-6xl h-full md:h-[800px] md:max-h-[90vh]">
       <BorderAnimatedContainer className="w-full h-full flex">
-        {/* LEFT SIDEBAR: Full width on mobile when no chat is open; fixed 320px on desktop */}
         <div
           className={`${
             hasActiveConversation ? "hidden md:flex" : "flex"
@@ -161,7 +158,6 @@ function ChatPage() {
           <ProfileHeader />
           <ActiveTabSwitch />
 
-          {/* SEARCH BAR + NEW GROUP BUTTON */}
           <div className="px-3 sm:px-4 pt-2 pb-1 flex items-center gap-2">
             <div className="relative flex items-center flex-1">
               <SearchIcon className="size-4 text-slate-400 absolute left-3 pointer-events-none" />
@@ -203,7 +199,6 @@ function ChatPage() {
           </div>
         </div>
 
-        {/* RIGHT CHAT AREA: Full width on mobile when a chat or group is selected */}
         <div
           className={`${
             !hasActiveConversation ? "hidden md:flex" : "flex"
@@ -213,14 +208,14 @@ function ChatPage() {
         </div>
       </BorderAnimatedContainer>
 
-      {/* FULL-SCREEN IMAGE LIGHTBOX MODAL */}
       <ImageLightbox />
 
-      {/* CREATE GROUP MODAL */}
       <CreateGroupModal
         isOpen={isCreateGroupOpen}
         onClose={() => setIsCreateGroupOpen(false)}
       />
+
+      <NotificationPermissionModal />
     </div>
   );
 }

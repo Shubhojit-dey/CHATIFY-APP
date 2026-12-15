@@ -55,6 +55,14 @@ const messageSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    isDelivered: {
+      type: Boolean,
+      default: false,
+    },
+    deliveredAt: {
+      type: Date,
+      default: null,
+    },
     isRead: {
       type: Boolean,
       default: false,

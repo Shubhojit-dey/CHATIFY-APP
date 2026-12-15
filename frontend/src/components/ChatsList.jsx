@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { UserIcon, UsersIcon } from "lucide-react";
+import { Check, CheckCheck, UserIcon, UsersIcon } from "lucide-react";
 import { useChatStore } from "../store/useChatStore";
 import UsersLoadingSkeleton from "./UsersLoadingSkeleton";
 import NoChatsFound from "./NoChatsFound";
@@ -23,19 +23,16 @@ const formatChatTime = (dateString) => {
   return date.toLocaleDateString([], { month: "short", day: "numeric" });
 };
 
-const getDirectPreviewText = (lastMessage, myId) => {
+const getDirectPreviewBody = (lastMessage) => {
   if (!lastMessage) return "Start a conversation";
   if (lastMessage.isDeletedForEveryone) return "🚫 This message was deleted";
 
-  const isMine = lastMessage.senderId?.toString() === myId?.toString();
-  const prefix = isMine ? "You: " : "";
-
-  if (lastMessage.sticker && !lastMessage.text) return `${prefix}💟 Sticker`;
-  if (lastMessage.image && !lastMessage.text) return `${prefix}📷 Photo`;
-  if (lastMessage.audio && !lastMessage.text) return `${prefix}🎤 Voice message`;
+  if (lastMessage.sticker && !lastMessage.text) return "💟 Sticker";
+  if (lastMessage.image && !lastMessage.text) return "📷 Photo";
+  if (lastMessage.audio && !lastMessage.text) return "🎤 Voice message";
   if (lastMessage.fileUrl && !lastMessage.text)
-    return `${prefix}📎 ${lastMessage.fileName || "File"}`;
-  if (lastMessage.text) return `${prefix}${lastMessage.text}`;
+    return `📎 ${lastMessage.fileName || "File"}`;
+  if (lastMessage.text) return lastMessage.text;
 
   return "Message";
 };
@@ -257,6 +254,11 @@ function ChatsList() {
           const isTyping = isFriend && !isBlocked && typingUsers.includes(chat._id);
           const unreadCount = chat.unreadCount || 0;
 
+          const isLastFromMe =
+            chat.lastMessage &&
+            !chat.lastMessage.isDeletedForEveryone &&
+            chat.lastMessage.senderId?.toString() === authUser?._id?.toString();
+
           return (
             <div
               key={`direct-${chat._id}`}
@@ -317,15 +319,28 @@ function ChatsList() {
                         typing...
                       </p>
                     ) : (
-                      <p
-                        className={`text-xs truncate ${
+                      <div
+                        className={`flex items-center gap-1 text-xs truncate min-w-0 ${
                           unreadCount > 0
                             ? "text-slate-200 font-medium"
                             : "text-slate-400"
                         }`}
                       >
-                        {getDirectPreviewText(chat.lastMessage, authUser?._id)}
-                      </p>
+                        {isLastFromMe &&
+                          (chat.lastMessage.isRead ? (
+                            <CheckCheck
+                              className="size-3.5 text-emerald-400 shrink-0"
+                              strokeWidth={2.5}
+                            />
+                          ) : chat.lastMessage.isDelivered ? (
+                            <CheckCheck className="size-3.5 text-slate-400 shrink-0" />
+                          ) : (
+                            <Check className="size-3.5 text-slate-500 shrink-0" />
+                          ))}
+                        <span className="truncate">
+                          {getDirectPreviewBody(chat.lastMessage)}
+                        </span>
+                      </div>
                     )}
 
                     {unreadCount > 0 && !isBlocked && (

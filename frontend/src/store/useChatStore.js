@@ -18,7 +18,6 @@ export const useChatStore = create((set, get) => ({
   groupTypingUsers: {},
   lightboxImage: null,
 
-  // Friend requests & block state
   friends: [],
   blockedUsers: [],
   blockedByUsers: [],
@@ -117,6 +116,7 @@ export const useChatStore = create((set, get) => ({
         sticker: message.sticker || "",
         senderId: message.senderId,
         createdAt: message.createdAt || new Date().toISOString(),
+        isDelivered: Boolean(message.isDelivered),
         isRead: Boolean(message.isRead),
         isDeletedForEveryone: Boolean(message.isDeletedForEveryone),
       },
@@ -162,9 +162,6 @@ export const useChatStore = create((set, get) => ({
     set({ groups: [updatedGroup, ...remainingGroups] });
   },
 
-  // ============================================
-  // GROUPS ACTIONS
-  // ============================================
   getMyGroups: async () => {
     try {
       const res = await axiosInstance.get("/groups");
@@ -375,9 +372,6 @@ export const useChatStore = create((set, get) => ({
     }
   },
 
-  // ============================================
-  // FRIENDS & BLOCKING ACTIONS
-  // ============================================
   getFriendOverview: async () => {
     try {
       const res = await axiosInstance.get("/friends/overview");
@@ -476,9 +470,6 @@ export const useChatStore = create((set, get) => ({
     }
   },
 
-  // ============================================
-  // 1-ON-1 MESSAGES ACTIONS
-  // ============================================
   getAllContacts: async () => {
     set({ isUsersLoading: true });
     try {
@@ -541,6 +532,7 @@ export const useChatStore = create((set, get) => ({
       sticker: messageData.sticker || "",
       replyTo: replyingTo || null,
       reactions: [],
+      isDelivered: false,
       isRead: false,
       isEdited: false,
       isPinned: false,
@@ -801,9 +793,6 @@ export const useChatStore = create((set, get) => ({
     }
   },
 
-  // ============================================
-  // GLOBAL REAL-TIME SOCKET SUBSCRIPTIONS
-  // ============================================
   subscribeToGlobalEvents: () => {
     const socket = useAuthStore.getState().socket;
     if (!socket) return;
@@ -814,12 +803,14 @@ export const useChatStore = create((set, get) => ({
     socket.off("friendRequestCancelled");
     socket.off("blockStatusUpdated");
     socket.off("userProfileUpdated");
+    socket.off("userLastSeenUpdated");
     socket.off("userAccountDeleted");
     socket.off("newMessage");
     socket.off("messageEdited");
     socket.off("messagePinned");
     socket.off("userTyping");
     socket.off("userStopTyping");
+    socket.off("messagesDelivered");
     socket.off("messagesRead");
     socket.off("messageReaction");
     socket.off("messageDeleted");
@@ -873,6 +864,17 @@ export const useChatStore = create((set, get) => ({
 
     socket.on("blockStatusUpdated", () => {
       get().getFriendOverview();
+    });
+
+    socket.on("userLastSeenUpdated", ({ userId, lastSeen }) => {
+      const updateLastSeen = (u) =>
+        u && u._id === userId ? { ...u, lastSeen } : u;
+
+      set((state) => ({
+        chats: state.chats.map(updateLastSeen),
+        allContacts: state.allContacts.map(updateLastSeen),
+        selectedUser: updateLastSeen(state.selectedUser),
+      }));
     });
 
     socket.on("userProfileUpdated", ({ userId, username, email, profilePicture }) => {
@@ -1122,6 +1124,28 @@ export const useChatStore = create((set, get) => ({
       });
     });
 
+    socket.on("messagesDelivered", ({ byUserId, deliveredAt }) => {
+      set((state) => ({
+        messages: state.messages.map((msg) => {
+          const receiverIdStr =
+            typeof msg.receiverId === "object"
+              ? msg.receiverId?._id?.toString()
+              : msg.receiverId?.toString();
+          return receiverIdStr === byUserId?.toString() && !msg.isDelivered
+            ? { ...msg, isDelivered: true, deliveredAt }
+            : msg;
+        }),
+        chats: state.chats.map((chat) =>
+          chat._id?.toString() === byUserId?.toString() && chat.lastMessage
+            ? {
+                ...chat,
+                lastMessage: { ...chat.lastMessage, isDelivered: true },
+              }
+            : chat
+        ),
+      }));
+    });
+
     socket.on("messagesRead", ({ byUserId }) => {
       set((state) => ({
         messages: state.messages.map((msg) => {
@@ -1130,14 +1154,18 @@ export const useChatStore = create((set, get) => ({
               ? msg.receiverId?._id?.toString()
               : msg.receiverId?.toString();
           return receiverIdStr === byUserId?.toString()
-            ? { ...msg, isRead: true }
+            ? { ...msg, isDelivered: true, isRead: true }
             : msg;
         }),
         chats: state.chats.map((chat) =>
           chat._id?.toString() === byUserId?.toString() && chat.lastMessage
             ? {
                 ...chat,
-                lastMessage: { ...chat.lastMessage, isRead: true },
+                lastMessage: {
+                  ...chat.lastMessage,
+                  isDelivered: true,
+                  isRead: true,
+                },
               }
             : chat
         ),

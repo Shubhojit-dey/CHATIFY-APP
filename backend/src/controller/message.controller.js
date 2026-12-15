@@ -5,12 +5,17 @@ import cloudinary from "../lib/cloudinary.js";
 import { getReceiverSocketId, io } from "../lib/socket.js";
 import { sendPushNotificationToUser } from "../lib/webPush.js";
 
-const ALLOWED_STICKER_PREFIX = "https://cdn.jsdelivr.net/gh/twitter/twemoji@";
+const ALLOWED_STICKER_PREFIXES = [
+  "https://cdn.jsdelivr.net/gh/twitter/twemoji@",
+  "https://cdn.jsdelivr.net/npm/openmoji@",
+];
 
 const sanitizeSticker = (sticker) => {
   if (typeof sticker !== "string") return "";
   const trimmed = sticker.trim();
-  return trimmed.startsWith(ALLOWED_STICKER_PREFIX) ? trimmed : "";
+  return ALLOWED_STICKER_PREFIXES.some((prefix) => trimmed.startsWith(prefix))
+    ? trimmed
+    : "";
 };
 
 const verifyMessageParticipant = async (message, userIdStr) => {
@@ -31,6 +36,12 @@ const verifyMessageParticipant = async (message, userIdStr) => {
 export const getAllContacts = async (req, res) => {
   try {
     const loggedInUserId = req.user._id;
+    const myFriendSet = new Set(
+      (req.user?.friends || []).map((id) => id.toString())
+    );
+    const myBlockedSet = new Set(
+      (req.user?.blockedUsers || []).map((id) => id.toString())
+    );
 
     const contacts = await User.find({
       _id: { $ne: loggedInUserId },
@@ -38,8 +49,27 @@ export const getAllContacts = async (req, res) => {
       .select("-password -pushSubscriptions")
       .lean();
 
+    const sanitizedContacts = contacts.map((contact) => {
+      const contactIdStr = contact._id.toString();
+      const theyBlockedMe = (contact.blockedUsers || []).some(
+        (id) => id.toString() === loggedInUserId.toString()
+      );
+      const canSeeLastSeen =
+        myFriendSet.has(contactIdStr) &&
+        !myBlockedSet.has(contactIdStr) &&
+        !theyBlockedMe;
+
+      const cleanContact = { ...contact };
+      delete cleanContact.blockedUsers;
+      delete cleanContact.friends;
+      if (!canSeeLastSeen) {
+        cleanContact.lastSeen = null;
+      }
+      return cleanContact;
+    });
+
     return res.status(200).json({
-      contacts,
+      contacts: sanitizedContacts,
     });
   } catch (error) {
     console.error("Error fetching contacts:", error);
@@ -56,6 +86,7 @@ export const getMessagesByUserId = async (req, res) => {
   try {
     const myId = req.user._id;
     const { id: userToChatId } = req.params;
+    const now = new Date();
 
     const [messages, unreadUpdate] = await Promise.all([
       Message.find({
@@ -74,7 +105,7 @@ export const getMessagesByUserId = async (req, res) => {
         .lean(),
       Message.updateMany(
         { groupId: null, senderId: userToChatId, receiverId: myId, isRead: false },
-        { $set: { isRead: true } }
+        { $set: { isRead: true, isDelivered: true, deliveredAt: now } }
       ),
     ]);
 
@@ -203,6 +234,9 @@ export const sendMessage = async (req, res) => {
       }
     }
 
+    const receiverSocketId = getReceiverSocketId(userToChatId);
+    const isRecipientOnline = Boolean(receiverSocketId);
+
     const newMessage = await Message.create({
       senderId: myId,
       receiverId: userToChatId,
@@ -215,6 +249,8 @@ export const sendMessage = async (req, res) => {
       fileType,
       fileSize,
       sticker: cleanSticker,
+      isDelivered: isRecipientOnline,
+      deliveredAt: isRecipientOnline ? new Date() : null,
       replyTo: replyTo || null,
     });
 
@@ -225,7 +261,6 @@ export const sendMessage = async (req, res) => {
       );
     }
 
-    const receiverSocketId = getReceiverSocketId(userToChatId);
     if (receiverSocketId) {
       io.to(receiverSocketId).emit("newMessage", newMessage);
     }
@@ -259,7 +294,7 @@ export const sendMessage = async (req, res) => {
       type: "new_message",
       title: notificationTitle,
       body: previewBody,
-      icon: sender.profilePicture || "/avatar.png",
+      icon: sender.profilePicture || "/App_logo.jpeg",
       tag: `chat-${myId.toString()}`,
       senderId: myId.toString(),
       unreadCount,
@@ -406,10 +441,11 @@ export const markMessagesAsRead = async (req, res) => {
   try {
     const myId = req.user._id;
     const { id: senderId } = req.params;
+    const now = new Date();
 
     await Message.updateMany(
       { groupId: null, senderId, receiverId: myId, isRead: false },
-      { $set: { isRead: true } }
+      { $set: { isRead: true, isDelivered: true, deliveredAt: now } }
     );
 
     const senderSocketId = getReceiverSocketId(senderId);
@@ -572,11 +608,17 @@ export const deleteMessage = async (req, res) => {
 };
 
 // ============================================
-// 9. GET CHAT PARTNERS (WITH LAST MESSAGE PREVIEW & UNREAD COUNT)
+// 9. GET CHAT PARTNERS (WITH LAST MESSAGE PREVIEW, TICKS & LAST SEEN)
 // ============================================
 export const getChatPartners = async (req, res) => {
   try {
     const loggedInUserId = req.user._id;
+    const myFriendSet = new Set(
+      (req.user?.friends || []).map((id) => id.toString())
+    );
+    const myBlockedSet = new Set(
+      (req.user?.blockedUsers || []).map((id) => id.toString())
+    );
 
     const [lastMessagesAgg, unreadCountsAgg] = await Promise.all([
       Message.aggregate([
@@ -609,6 +651,7 @@ export const getChatPartners = async (req, res) => {
                 sticker: "$sticker",
                 senderId: "$senderId",
                 createdAt: "$createdAt",
+                isDelivered: "$isDelivered",
                 isRead: "$isRead",
                 isDeletedForEveryone: "$isDeletedForEveryone",
               },
@@ -642,7 +685,7 @@ export const getChatPartners = async (req, res) => {
     );
 
     const messagePartnerIds = lastMessagesAgg.map((item) => item._id.toString());
-    const friendIds = (req.user?.friends || []).map((id) => id.toString());
+    const friendIds = [...myFriendSet];
     const uniquePartnerIds = [...new Set([...friendIds, ...messagePartnerIds])];
 
     if (uniquePartnerIds.length === 0) {
@@ -660,12 +703,27 @@ export const getChatPartners = async (req, res) => {
     const enrichedPartners = chatPartners.map((partner) => {
       const partnerIdStr = partner._id.toString();
       const rawLast = lastMessageMap.get(partnerIdStr) || null;
+      const theyBlockedMe = (partner.blockedUsers || []).some(
+        (id) => id.toString() === loggedInUserId.toString()
+      );
+      const canSeeLastSeen =
+        myFriendSet.has(partnerIdStr) &&
+        !myBlockedSet.has(partnerIdStr) &&
+        !theyBlockedMe;
+
+      const cleanPartner = { ...partner };
+      delete cleanPartner.blockedUsers;
+      delete cleanPartner.friends;
+      if (!canSeeLastSeen) {
+        cleanPartner.lastSeen = null;
+      }
 
       return {
-        ...partner,
+        ...cleanPartner,
         lastMessage: rawLast
           ? {
               ...rawLast,
+              isDelivered: Boolean(rawLast.isDelivered),
               isRead: Boolean(rawLast.isRead),
               isDeletedForEveryone: Boolean(rawLast.isDeletedForEveryone),
             }

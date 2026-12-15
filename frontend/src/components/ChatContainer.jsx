@@ -321,7 +321,6 @@ function ChatContainer() {
                       isMine ? "justify-end" : "justify-start"
                     }`}
                   >
-                    {/* SENDER AVATAR IN GROUP CHATS */}
                     {isGroupChat && !isMine && (
                       <div className="size-7 rounded-full bg-slate-700/70 flex items-center justify-center overflow-hidden shrink-0 mb-1">
                         {senderObj?.profilePicture ? (
@@ -403,7 +402,7 @@ function ChatContainer() {
                       </div>
                     )}
 
-                    {/* MESSAGE BUBBLE (OR TRANSPARENT STICKER CONTAINER) */}
+                    {/* MESSAGE BUBBLE */}
                     <div
                       onClick={(e) => {
                         e.stopPropagation();
@@ -429,7 +428,6 @@ function ChatContainer() {
                             }`
                       } ${isHighlighted ? "ring-2 ring-cyan-400 scale-[1.01]" : ""}`}
                     >
-                      {/* FLOATING EMOJI PICKER */}
                       {activeEmojiPickerId === msg._id && (
                         <div
                           onClick={(e) => e.stopPropagation()}
@@ -454,7 +452,6 @@ function ChatContainer() {
                         </div>
                       )}
 
-                      {/* SENDER NAME TAG FOR INCOMING GROUP MESSAGES */}
                       {isGroupChat && !isMine && !msg.isDeletedForEveryone && (
                         <p className="text-[11px] font-semibold text-cyan-400 mb-1">
                           {senderObj?.username || "Member"}
@@ -470,7 +467,6 @@ function ChatContainer() {
                         </div>
                       ) : (
                         <>
-                          {/* QUOTED REPLY PREVIEW */}
                           {msg.replyTo && (
                             <div
                               className={`mb-2 px-3 py-1.5 rounded-lg border-l-4 text-xs ${
@@ -504,7 +500,6 @@ function ChatContainer() {
                             </div>
                           )}
 
-                          {/* STICKER ATTACHMENT */}
                           {msg.sticker && (
                             <img
                               src={msg.sticker}
@@ -513,7 +508,6 @@ function ChatContainer() {
                             />
                           )}
 
-                          {/* IMAGE ATTACHMENT */}
                           {msg.image && (
                             <img
                               src={msg.image}
@@ -526,7 +520,6 @@ function ChatContainer() {
                             />
                           )}
 
-                          {/* VIDEO OR ANY FILE ATTACHMENT */}
                           {msg.fileUrl &&
                             (isVideoFile ? (
                               <video
@@ -576,7 +569,6 @@ function ChatContainer() {
                               </a>
                             ))}
 
-                          {/* CUSTOM VOICE NOTE PLAYER */}
                           {msg.audio && (
                             <VoiceMessagePlayer
                               src={msg.audio}
@@ -585,7 +577,6 @@ function ChatContainer() {
                             />
                           )}
 
-                          {/* TEXT CONTENT */}
                           {msg.text && (
                             <p
                               className={`${
@@ -598,17 +589,17 @@ function ChatContainer() {
                             </p>
                           )}
 
-                          {/* PIN INDICATOR + EDITED TAG + TIMESTAMP + READ RECEIPT TICKS */}
+                          {/* TIMESTAMP + 3-STAGE WHATSAPP TICKS (SENT -> DELIVERED -> SEEN) */}
                           <div
                             className={`text-[11px] mt-1 flex items-center justify-end gap-1.5 ${
                               isStickerOnly
-                                ? "text-slate-400 bg-slate-800/70 px-2 py-0.5 rounded-full w-fit ml-auto"
-                                : "opacity-80"
+                                ? "text-slate-300 bg-slate-800/80 px-2 py-0.5 rounded-full w-fit ml-auto"
+                                : "opacity-90"
                             }`}
                           >
                             {msg.isPinned && (
                               <PinIcon
-                                className="size-3 text-cyan-300 shrink-0"
+                                className="size-3 text-cyan-200 shrink-0"
                                 title="Pinned message"
                               />
                             )}
@@ -624,25 +615,37 @@ function ChatContainer() {
                               })}
                             </span>
 
-                            {isMine &&
-                              !isGroupChat &&
-                              (msg.isRead ? (
-                                <CheckCheck
-                                  className="size-4 text-sky-300"
-                                  strokeWidth={2.5}
-                                  title="Read"
-                                />
-                              ) : (
-                                <Check
-                                  className="size-3.5 text-slate-300/75"
-                                  title="Sent"
-                                />
-                              ))}
+                            {isMine && !isGroupChat && (
+                              <>
+                                {msg.isRead ? (
+                                  <span
+                                    title="Seen"
+                                    className="inline-flex items-center px-1 py-0.2 rounded-full bg-slate-950/35"
+                                  >
+                                    <CheckCheck
+                                      className="size-4 text-emerald-300"
+                                      strokeWidth={2.75}
+                                    />
+                                  </span>
+                                ) : msg.isDelivered ? (
+                                  <CheckCheck
+                                    className="size-4 text-white/85"
+                                    strokeWidth={2.25}
+                                    title="Delivered"
+                                  />
+                                ) : (
+                                  <Check
+                                    className="size-3.5 text-white/75"
+                                    strokeWidth={2.25}
+                                    title="Sent"
+                                  />
+                                )}
+                              </>
+                            )}
                           </div>
                         </>
                       )}
 
-                      {/* EMOJI REACTIONS BAR */}
                       {groupedReactions.length > 0 && !msg.isDeletedForEveryone && (
                         <div
                           className={`flex flex-wrap gap-1 mt-1.5 ${
@@ -671,7 +674,6 @@ function ChatContainer() {
                       )}
                     </div>
 
-                    {/* DESKTOP HOVER ACTION BUTTONS (RIGHT SIDE FOR RECEIVED MESSAGES) */}
                     {!isMine && (
                       <div
                         onClick={(e) => e.stopPropagation()}
@@ -728,7 +730,6 @@ function ChatContainer() {
                     )}
                   </div>
 
-                  {/* MOBILE TAP-TO-REVEAL ACTION BAR */}
                   {isActionsVisible && !msg.isOptimistic && (
                     <div
                       onClick={(e) => e.stopPropagation()}
@@ -902,7 +903,6 @@ function ChatContainer() {
         )}
       </div>
 
-      {/* DELETE CONFIRMATION MODAL */}
       {deleteTargetMsg && (
         <div
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
@@ -956,7 +956,6 @@ function ChatContainer() {
         </div>
       )}
 
-      {/* BOTTOM BAR */}
       {isGroupChat ? (
         <MessageInput />
       ) : isBlockedByMe ? (

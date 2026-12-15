@@ -5,6 +5,7 @@ import "dotenv/config";
 import { socketAuthMiddleware } from "../middleware/socket.auth.middleware.js";
 import Group from "../models/Group.js";
 import User from "../models/User.js";
+import Message from "../models/Message.js";
 
 const app = express();
 const server = http.createServer(app);
@@ -76,12 +77,45 @@ io.on("connection", async (socket) => {
   userSocketMap[userId] = socket.id;
 
   try {
-    const userGroups = await Group.find({ members: userId }).select("_id").lean();
+    const now = new Date();
+    const [userGroups, undeliveredMessages] = await Promise.all([
+      Group.find({ members: userId }).select("_id").lean(),
+      Message.find({
+        groupId: null,
+        receiverId: userId,
+        isDelivered: false,
+      })
+        .select("senderId")
+        .lean(),
+      User.findByIdAndUpdate(userId, { lastSeen: now }),
+    ]);
+
     userGroups.forEach((group) => {
       socket.join(`group:${group._id.toString()}`);
     });
+
+    // Mark all pending messages to this user as delivered and notify online senders
+    if (undeliveredMessages.length > 0) {
+      await Message.updateMany(
+        { groupId: null, receiverId: userId, isDelivered: false },
+        { $set: { isDelivered: true, deliveredAt: now } }
+      );
+
+      const distinctSenders = [
+        ...new Set(undeliveredMessages.map((m) => m.senderId.toString())),
+      ];
+      for (const senderId of distinctSenders) {
+        const senderSocketId = getReceiverSocketId(senderId);
+        if (senderSocketId) {
+          io.to(senderSocketId).emit("messagesDelivered", {
+            byUserId: userId,
+            deliveredAt: now.toISOString(),
+          });
+        }
+      }
+    }
   } catch (error) {
-    console.error("Error joining user group rooms:", error);
+    console.error("Error during socket connection setup:", error);
   }
 
   await broadcastOnlineUsers();
@@ -120,7 +154,41 @@ io.on("connection", async (socket) => {
   socket.on("disconnect", async () => {
     console.log("A user disconnected:", socket.user.username);
     delete userSocketMap[userId];
-    await broadcastOnlineUsers();
+
+    const lastSeenTime = new Date();
+    try {
+      const disconnectedUser = await User.findByIdAndUpdate(
+        userId,
+        { lastSeen: lastSeenTime },
+        { returnDocument: "after" }
+      )
+        .select("friends blockedUsers")
+        .lean();
+
+      await broadcastOnlineUsers();
+
+      // Broadcast lastSeen to mutually unblocked online friends
+      if (disconnectedUser) {
+        const friendIds = (disconnectedUser.friends || []).map((id) => id.toString());
+        const myBlocked = new Set(
+          (disconnectedUser.blockedUsers || []).map((id) => id.toString())
+        );
+
+        for (const friendId of friendIds) {
+          if (myBlocked.has(friendId)) continue;
+          const friendSocketId = getReceiverSocketId(friendId);
+          if (friendSocketId) {
+            io.to(friendSocketId).emit("userLastSeenUpdated", {
+              userId,
+              lastSeen: lastSeenTime.toISOString(),
+            });
+          }
+        }
+      }
+    } catch (error) {
+      console.error("Error updating lastSeen on disconnect:", error);
+      await broadcastOnlineUsers();
+    }
   });
 });
 

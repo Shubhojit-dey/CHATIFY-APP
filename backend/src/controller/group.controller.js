@@ -5,12 +5,17 @@ import cloudinary from "../lib/cloudinary.js";
 import { getReceiverSocketId, io } from "../lib/socket.js";
 import { sendPushNotificationToUser } from "../lib/webPush.js";
 
-const ALLOWED_STICKER_PREFIX = "https://cdn.jsdelivr.net/gh/twitter/twemoji@";
+const ALLOWED_STICKER_PREFIXES = [
+  "https://cdn.jsdelivr.net/gh/twitter/twemoji@",
+  "https://cdn.jsdelivr.net/npm/openmoji@",
+];
 
 const sanitizeSticker = (sticker) => {
   if (typeof sticker !== "string") return "";
   const trimmed = sticker.trim();
-  return trimmed.startsWith(ALLOWED_STICKER_PREFIX) ? trimmed : "";
+  return ALLOWED_STICKER_PREFIXES.some((prefix) => trimmed.startsWith(prefix))
+    ? trimmed
+    : "";
 };
 
 const extractCloudinaryPublicId = (url) => {
@@ -77,9 +82,6 @@ const populateGroup = (query) =>
     .populate("admin", "username email profilePicture")
     .populate("members", "username email profilePicture");
 
-// ============================================
-// 1. CREATE A NEW GROUP & JOIN MEMBERS TO SOCKET ROOM
-// ============================================
 export const createGroup = async (req, res) => {
   try {
     const { name, description, avatar, memberIds } = req.body;
@@ -150,9 +152,6 @@ export const createGroup = async (req, res) => {
   }
 };
 
-// ============================================
-// 2. GET ALL GROUPS FOR LOGGED-IN USER
-// ============================================
 export const getMyGroups = async (req, res) => {
   try {
     const myId = req.user._id;
@@ -222,9 +221,6 @@ export const getMyGroups = async (req, res) => {
   }
 };
 
-// ============================================
-// 3. GET MESSAGES FOR A GROUP
-// ============================================
 export const getGroupMessages = async (req, res) => {
   try {
     const myId = req.user._id;
@@ -273,9 +269,6 @@ export const getGroupMessages = async (req, res) => {
   }
 };
 
-// ============================================
-// 4. SEND MESSAGE TO A GROUP ROOM
-// ============================================
 export const sendGroupMessage = async (req, res) => {
   try {
     const { groupId } = req.params;
@@ -399,7 +392,7 @@ export const sendGroupMessage = async (req, res) => {
         type: "group_message",
         title: `${group.name}`,
         body: `${req.user.username}: ${previewText}`,
-        icon: group.avatar || req.user.profilePicture || "/avatar.png",
+        icon: group.avatar || req.user.profilePicture || "/App_logo.jpeg",
         tag: `group-${groupId}`,
         groupId,
         url: `/?group=${groupId}`,
@@ -417,9 +410,6 @@ export const sendGroupMessage = async (req, res) => {
   }
 };
 
-// ============================================
-// 5. MARK GROUP MESSAGES AS READ
-// ============================================
 export const markGroupMessagesAsRead = async (req, res) => {
   try {
     const myId = req.user._id;
@@ -443,9 +433,6 @@ export const markGroupMessagesAsRead = async (req, res) => {
   }
 };
 
-// ============================================
-// 6. UPDATE GROUP DETAILS (ADMIN ONLY)
-// ============================================
 export const updateGroupInfo = async (req, res) => {
   try {
     const { groupId } = req.params;
@@ -496,9 +483,6 @@ export const updateGroupInfo = async (req, res) => {
   }
 };
 
-// ============================================
-// 7. ADD MEMBERS TO GROUP (ADMIN ONLY)
-// ============================================
 export const addGroupMembers = async (req, res) => {
   try {
     const { groupId } = req.params;
@@ -548,9 +532,6 @@ export const addGroupMembers = async (req, res) => {
   }
 };
 
-// ============================================
-// 8. REMOVE A MEMBER FROM GROUP (ADMIN ONLY)
-// ============================================
 export const removeGroupMember = async (req, res) => {
   try {
     const { groupId, memberId } = req.params;
@@ -597,9 +578,6 @@ export const removeGroupMember = async (req, res) => {
   }
 };
 
-// ============================================
-// 9. LEAVE GROUP (TRANSFERS ADMIN OR DELETES EMPTY GROUP)
-// ============================================
 export const leaveGroup = async (req, res) => {
   try {
     const { groupId } = req.params;
@@ -657,9 +635,6 @@ export const leaveGroup = async (req, res) => {
   }
 };
 
-// ============================================
-// 10. DELETE GROUP PERMANENTLY (ADMIN ONLY)
-// ============================================
 export const deleteGroup = async (req, res) => {
   try {
     const { groupId } = req.params;
