@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { axiosInstance } from "../lib/axios";
 import toast from "react-hot-toast";
 import { useAuthStore } from "./useAuthStore";
+import { playLoudNotificationSound } from "../lib/notificationSound";
 
 export const useChatStore = create((set, get) => ({
   allContacts: [],
@@ -26,11 +27,12 @@ export const useChatStore = create((set, get) => ({
 
   isUsersLoading: false,
   isMessagesLoading: false,
-  isSoundEnabled: JSON.parse(localStorage.getItem("isSoundEnabled")) === true,
+  // Sound is ON by default unless explicitly muted by the user
+  isSoundEnabled: localStorage.getItem("isSoundEnabled") !== "false",
 
   toggleSound: () => {
     const nextValue = !get().isSoundEnabled;
-    localStorage.setItem("isSoundEnabled", nextValue);
+    localStorage.setItem("isSoundEnabled", String(nextValue));
     set({ isSoundEnabled: nextValue });
   },
 
@@ -474,7 +476,16 @@ export const useChatStore = create((set, get) => ({
     set({ isUsersLoading: true });
     try {
       const res = await axiosInstance.get("/messages/contacts");
-      set({ allContacts: res.data.contacts || [] });
+      const contacts = res.data.contacts || [];
+      set((state) => {
+        const refreshedSelected = state.selectedUser
+          ? contacts.find((c) => c._id === state.selectedUser._id) || state.selectedUser
+          : null;
+        return {
+          allContacts: contacts,
+          selectedUser: refreshedSelected,
+        };
+      });
     } catch (error) {
       toast.error(error.response?.data?.error || "Failed to load contacts");
     } finally {
@@ -486,7 +497,17 @@ export const useChatStore = create((set, get) => ({
     set({ isUsersLoading: true });
     try {
       const res = await axiosInstance.get("/messages/chats");
-      set({ chats: res.data.chatPartners || [] });
+      const chatPartners = res.data.chatPartners || [];
+      set((state) => {
+        const refreshedSelected = state.selectedUser
+          ? chatPartners.find((c) => c._id === state.selectedUser._id) ||
+            state.selectedUser
+          : null;
+        return {
+          chats: chatPartners,
+          selectedUser: refreshedSelected,
+        };
+      });
     } catch (error) {
       toast.error(error.response?.data?.error || "Failed to load chats");
     } finally {
@@ -834,9 +855,7 @@ export const useChatStore = create((set, get) => ({
       });
 
       if (get().isSoundEnabled) {
-        const notificationSound = new Audio("/sounds/notification.mp3");
-        notificationSound.currentTime = 0;
-        notificationSound.play().catch(() => {});
+        playLoudNotificationSound();
       }
     });
 
@@ -948,9 +967,7 @@ export const useChatStore = create((set, get) => ({
       }
 
       if (isSoundEnabled) {
-        const notificationSound = new Audio("/sounds/notification.mp3");
-        notificationSound.currentTime = 0;
-        notificationSound.play().catch((e) => console.log("Audio play failed:", e));
+        playLoudNotificationSound();
       }
     });
 
@@ -1005,9 +1022,7 @@ export const useChatStore = create((set, get) => ({
       }
 
       if (isSoundEnabled) {
-        const notificationSound = new Audio("/sounds/notification.mp3");
-        notificationSound.currentTime = 0;
-        notificationSound.play().catch(() => {});
+        playLoudNotificationSound();
       }
     });
 

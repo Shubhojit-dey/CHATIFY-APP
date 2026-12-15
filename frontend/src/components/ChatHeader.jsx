@@ -50,6 +50,7 @@ function ChatHeader() {
   const {
     selectedUser,
     selectedGroup,
+    chats,
     setSelectedUser,
     setSelectedGroup,
     typingUsers,
@@ -63,6 +64,13 @@ function ChatHeader() {
   const { onlineUsers } = useAuthStore();
   const [showBlockConfirm, setShowBlockConfirm] = useState(false);
   const [showGroupInfo, setShowGroupInfo] = useState(false);
+  const [, setTick] = useState(0);
+
+  // Refresh relative "last seen just now" text every 30 seconds
+  useEffect(() => {
+    const interval = setInterval(() => setTick((t) => t + 1), 30000);
+    return () => clearInterval(interval);
+  }, []);
 
   const closeActiveConversation = () => {
     if (selectedGroup) setSelectedGroup(null);
@@ -188,6 +196,14 @@ function ChatHeader() {
   const isOnline = isFriend && !isBlocked && onlineUsers.includes(selectedUser._id);
   const isTyping = isFriend && !isBlocked && typingUsers.includes(selectedUser._id);
 
+  const liveChatEntry = chats.find((c) => c._id === selectedUser._id);
+  const effectiveLastSeen =
+    selectedUser.lastSeen ||
+    liveChatEntry?.lastSeen ||
+    liveChatEntry?.lastMessage?.createdAt ||
+    selectedUser.updatedAt ||
+    null;
+
   return (
     <>
       <div className="flex justify-between items-center bg-slate-800/50 border-b border-slate-700/50 max-h-[84px] px-3 sm:px-6 py-3 sm:py-4 safe-top">
@@ -233,7 +249,7 @@ function ChatHeader() {
               <p className="text-emerald-400 text-xs sm:text-sm font-medium">Online</p>
             ) : (
               <p className="text-slate-400 text-xs truncate">
-                {formatLastSeen(selectedUser.lastSeen)}
+                {formatLastSeen(effectiveLastSeen)}
               </p>
             )}
           </div>

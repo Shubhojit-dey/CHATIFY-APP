@@ -36,7 +36,8 @@ self.addEventListener("push", (event) => {
     badge: "/App_logo.jpeg",
     tag: payload.tag || "chatify-notification",
     renotify: true,
-    vibrate: [200, 100, 200],
+    silent: false,
+    vibrate: [300, 100, 300, 100, 300],
     data,
   };
 
@@ -91,6 +92,7 @@ self.addEventListener("notificationclick", (event) => {
               body: "Tap to start chatting now",
               icon: "/App_logo.jpeg",
               badge: "/App_logo.jpeg",
+              silent: false,
               data: { url: data.senderId ? `/?chat=${data.senderId}` : "/" },
             });
           }

@@ -10,6 +10,7 @@ import DeleteAccountPage from "./pages/DeleteAccountPage.jsx";
 
 import { useAuthStore } from "./store/useAuthStore.js";
 import PageLoader from "./components/PageLoader.jsx";
+import { initNotificationAudioUnlock } from "./lib/notificationSound.js";
 
 import { Toaster } from "react-hot-toast";
 
@@ -17,6 +18,7 @@ function App() {
   const { checkAuth, isCheckingAuth, authUser } = useAuthStore();
 
   useEffect(() => {
+    initNotificationAudioUnlock();
     checkAuth();
   }, [checkAuth]);
 

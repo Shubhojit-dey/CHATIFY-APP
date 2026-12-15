@@ -22,6 +22,11 @@ export const protectRoute = async (req, res, next) => {
       });
     }
 
+    // Keep lastSeen accurate across active sessions
+    User.updateOne({ _id: user._id }, { $set: { lastSeen: new Date() } }).catch(
+      () => {}
+    );
+
     user.hasPassword = Boolean(user.password);
     delete user.password;
     req.user = user;

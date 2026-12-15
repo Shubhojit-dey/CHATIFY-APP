@@ -94,7 +94,6 @@ io.on("connection", async (socket) => {
       socket.join(`group:${group._id.toString()}`);
     });
 
-    // Mark all pending messages to this user as delivered and notify online senders
     if (undeliveredMessages.length > 0) {
       await Message.updateMany(
         { groupId: null, receiverId: userId, isDelivered: false },
@@ -167,21 +166,32 @@ io.on("connection", async (socket) => {
 
       await broadcastOnlineUsers();
 
-      // Broadcast lastSeen to mutually unblocked online friends
       if (disconnectedUser) {
         const friendIds = (disconnectedUser.friends || []).map((id) => id.toString());
         const myBlocked = new Set(
           (disconnectedUser.blockedUsers || []).map((id) => id.toString())
         );
 
-        for (const friendId of friendIds) {
-          if (myBlocked.has(friendId)) continue;
-          const friendSocketId = getReceiverSocketId(friendId);
-          if (friendSocketId) {
-            io.to(friendSocketId).emit("userLastSeenUpdated", {
-              userId,
-              lastSeen: lastSeenTime.toISOString(),
-            });
+        const eligibleFriendIds = friendIds.filter(
+          (fid) => !myBlocked.has(fid) && Boolean(getReceiverSocketId(fid))
+        );
+
+        if (eligibleFriendIds.length > 0) {
+          const onlineFriends = await User.find({
+            _id: { $in: eligibleFriendIds },
+            blockedUsers: { $ne: userId },
+          })
+            .select("_id")
+            .lean();
+
+          for (const friend of onlineFriends) {
+            const friendSocketId = getReceiverSocketId(friend._id.toString());
+            if (friendSocketId) {
+              io.to(friendSocketId).emit("userLastSeenUpdated", {
+                userId,
+                lastSeen: lastSeenTime.toISOString(),
+              });
+            }
           }
         }
       }

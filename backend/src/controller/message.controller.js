@@ -59,12 +59,13 @@ export const getAllContacts = async (req, res) => {
         !myBlockedSet.has(contactIdStr) &&
         !theyBlockedMe;
 
-      const cleanContact = { ...contact };
+      const resolvedLastSeen = canSeeLastSeen
+        ? contact.lastSeen || contact.updatedAt || contact.createdAt || null
+        : null;
+
+      const cleanContact = { ...contact, lastSeen: resolvedLastSeen };
       delete cleanContact.blockedUsers;
       delete cleanContact.friends;
-      if (!canSeeLastSeen) {
-        cleanContact.lastSeen = null;
-      }
       return cleanContact;
     });
 
@@ -711,12 +712,17 @@ export const getChatPartners = async (req, res) => {
         !myBlockedSet.has(partnerIdStr) &&
         !theyBlockedMe;
 
-      const cleanPartner = { ...partner };
+      const resolvedLastSeen = canSeeLastSeen
+        ? partner.lastSeen ||
+          rawLast?.createdAt ||
+          partner.updatedAt ||
+          partner.createdAt ||
+          null
+        : null;
+
+      const cleanPartner = { ...partner, lastSeen: resolvedLastSeen };
       delete cleanPartner.blockedUsers;
       delete cleanPartner.friends;
-      if (!canSeeLastSeen) {
-        cleanPartner.lastSeen = null;
-      }
 
       return {
         ...cleanPartner,
