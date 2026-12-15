@@ -24,33 +24,33 @@ const formatChatTime = (dateString) => {
 };
 
 const getDirectPreviewBody = (lastMessage) => {
-  if (!lastMessage) return "Start a conversation";
-  if (lastMessage.isDeletedForEveryone) return "🚫 This message was deleted";
+  if (!lastMessage) return "No messages yet";
+  if (lastMessage.isDeletedForEveryone) return "This message was deleted";
 
-  if (lastMessage.sticker && !lastMessage.text) return "💟 Sticker";
-  if (lastMessage.image && !lastMessage.text) return "📷 Photo";
-  if (lastMessage.audio && !lastMessage.text) return "🎤 Voice message";
+  if (lastMessage.sticker && !lastMessage.text) return "Sticker";
+  if (lastMessage.image && !lastMessage.text) return "Photo";
+  if (lastMessage.audio && !lastMessage.text) return "Voice message";
   if (lastMessage.fileUrl && !lastMessage.text)
-    return `📎 ${lastMessage.fileName || "File"}`;
+    return lastMessage.fileName || "File attachment";
   if (lastMessage.text) return lastMessage.text;
 
   return "Message";
 };
 
 const getGroupPreviewText = (lastMessage, myId) => {
-  if (!lastMessage) return "Group created • Tap to chat";
-  if (lastMessage.isDeletedForEveryone) return "🚫 This message was deleted";
+  if (!lastMessage) return "Group created";
+  if (lastMessage.isDeletedForEveryone) return "This message was deleted";
 
   const isMine = lastMessage.senderId?.toString() === myId?.toString();
   const senderPrefix = isMine
     ? "You: "
     : `${lastMessage.senderName || "Member"}: `;
 
-  if (lastMessage.sticker && !lastMessage.text) return `${senderPrefix}💟 Sticker`;
-  if (lastMessage.image && !lastMessage.text) return `${senderPrefix}📷 Photo`;
-  if (lastMessage.audio && !lastMessage.text) return `${senderPrefix}🎤 Voice message`;
+  if (lastMessage.sticker && !lastMessage.text) return `${senderPrefix}Sticker`;
+  if (lastMessage.image && !lastMessage.text) return `${senderPrefix}Photo`;
+  if (lastMessage.audio && !lastMessage.text) return `${senderPrefix}Voice message`;
   if (lastMessage.fileUrl && !lastMessage.text)
-    return `${senderPrefix}📎 ${lastMessage.fileName || "File"}`;
+    return `${senderPrefix}${lastMessage.fileName || "File attachment"}`;
   if (lastMessage.text) return `${senderPrefix}${lastMessage.text}`;
 
   return "Message";

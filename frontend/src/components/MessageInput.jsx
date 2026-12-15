@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useChatStore } from "../store/useChatStore";
 import { useAuthStore } from "../store/useAuthStore";
-import useKeyboardSound from "../hooks/useKeyboardSound";
+import { playMessageSentSound } from "../lib/notificationSound";
 import VoiceMessagePlayer from "./VoiceMessagePlayer";
 import EmojiStickerPicker from "./EmojiStickerPicker";
 import toast from "react-hot-toast";
@@ -28,9 +28,8 @@ const formatFileSize = (bytes = 0) => {
 };
 
 function MessageInput() {
-  const { playRandomKeyStrokeSound } = useKeyboardSound();
   const [text, setText] = useState("");
-  const [attachedFile, setAttachedFile] = useState(null); // { data, name, type, size, previewUrl }
+  const [attachedFile, setAttachedFile] = useState(null);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
 
   // Voice note states
@@ -83,6 +82,13 @@ function MessageInput() {
     }
   }, [editingMessage]);
 
+  useEffect(() => {
+    const el = textInputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+  }, [text]);
+
   const handleCancelEdit = () => {
     clearEditingMessage();
     setText("");
@@ -125,7 +131,7 @@ function MessageInput() {
     if (!file) return;
 
     if (file.size > MAX_FILE_SIZE_BYTES) {
-      toast.error("File must be smaller than 18 MB");
+      toast.error("File size must be under 18 MB");
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
@@ -179,7 +185,7 @@ function MessageInput() {
       }, 1000);
     } catch (error) {
       console.error("Microphone access error:", error);
-      toast.error("Could not access microphone. Please allow mic permissions.");
+      toast.error("Microphone permission is required to record voice messages");
     }
   };
 
@@ -215,18 +221,17 @@ function MessageInput() {
 
   const handleSelectEmoji = (emoji) => {
     setText((prev) => `${prev}${emoji}`);
-    if (isSoundEnabled) playRandomKeyStrokeSound();
   };
 
   const handleSelectSticker = async (stickerUrl) => {
     setIsPickerOpen(false);
     stopTypingImmediately();
-    if (isSoundEnabled) playRandomKeyStrokeSound();
+    if (isSoundEnabled) playMessageSentSound();
     await dispatchMessage({ sticker: stickerUrl });
   };
 
   const handleSendMessage = async (e) => {
-    e.preventDefault();
+    if (e) e.preventDefault();
     setIsPickerOpen(false);
 
     if (editingMessage) {
@@ -235,7 +240,7 @@ function MessageInput() {
         toast.error("Message cannot be empty");
         return;
       }
-      if (isSoundEnabled) playRandomKeyStrokeSound();
+      if (isSoundEnabled) playMessageSentSound();
       const targetId = editingMessage._id;
       setText("");
       await editMessage(targetId, trimmed);
@@ -245,7 +250,7 @@ function MessageInput() {
     if (!text.trim() && !attachedFile && !audioBlob) return;
 
     stopTypingImmediately();
-    if (isSoundEnabled) playRandomKeyStrokeSound();
+    if (isSoundEnabled) playMessageSentSound();
 
     const fileToSend = attachedFile
       ? {
@@ -350,14 +355,12 @@ function MessageInput() {
             <p className="text-xs text-slate-300 truncate max-w-md">
               {replyingTo.text ||
                 (replyingTo.sticker
-                  ? "💟 Sticker"
+                  ? "Sticker"
                   : replyingTo.image
-                  ? "📷 Photo"
+                  ? "Photo"
                   : replyingTo.audio
-                  ? "🎤 Voice message"
-                  : replyingTo.fileName
-                  ? `📎 ${replyingTo.fileName}`
-                  : "Attachment")}
+                  ? "Voice message"
+                  : replyingTo.fileName || "Attachment")}
             </p>
           </div>
           <button
@@ -461,7 +464,7 @@ function MessageInput() {
       ) : (
         <form
           onSubmit={handleSendMessage}
-          className="max-w-3xl mx-auto flex items-center gap-1.5 sm:gap-2.5"
+          className="max-w-3xl mx-auto flex items-end gap-1.5 sm:gap-2.5"
         >
           {/* EMOJI & STICKER BUTTON */}
           <button
@@ -477,15 +480,14 @@ function MessageInput() {
             <SmileIcon className="size-5" />
           </button>
 
-          {/* TEXT INPUT */}
-          <input
+          {/* MULTILINE AUTO-EXPANDING TEXTAREA */}
+          <textarea
             ref={textInputRef}
-            type="text"
+            rows={1}
             value={text}
             onChange={(e) => {
               setText(e.target.value);
               emitTypingStatus();
-              if (isSoundEnabled) playRandomKeyStrokeSound();
             }}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
@@ -496,16 +498,22 @@ function MessageInput() {
                   e.stopPropagation();
                   handleCancelEdit();
                 }
+                return;
+              }
+
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                handleSendMessage(e);
               }
             }}
             placeholder={
               editingMessage
-                ? "Edit your message..."
+                ? "Edit message..."
                 : selectedGroup
-                ? `Message #${selectedGroup.name}...`
+                ? `Message ${selectedGroup.name}...`
                 : "Type a message..."
             }
-            className={`flex-1 min-w-0 bg-slate-800/60 border rounded-lg py-2.5 px-3 sm:px-4 text-sm sm:text-base text-slate-200 placeholder-slate-400 focus:outline-none transition ${
+            className={`flex-1 min-w-0 max-h-36 overflow-y-auto resize-none bg-slate-800/60 border rounded-lg py-2.5 px-3 sm:px-4 text-sm sm:text-base leading-snug text-slate-200 placeholder-slate-400 focus:outline-none transition ${
               editingMessage
                 ? "border-amber-500/60 focus:border-amber-400"
                 : "border-slate-700/50 focus:border-cyan-500"
@@ -531,7 +539,7 @@ function MessageInput() {
                     ? "text-cyan-400 border-cyan-500/50"
                     : "border-slate-700/50 text-slate-400 hover:text-slate-200"
                 }`}
-                title="Attach any file (PDF, Document, Photo, Video, ZIP, Audio)"
+                title="Attach file"
               >
                 <PaperclipIcon className="size-5" />
               </button>

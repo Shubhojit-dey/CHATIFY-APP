@@ -29,7 +29,39 @@ export function initNotificationAudioUnlock() {
   window.addEventListener("keydown", unlock, { passive: true });
 }
 
-// Viber-style soft, warm 3-note ascending marimba/bubble pop chime
+// Soft, subtle single-tap pop when sending a message
+export async function playMessageSentSound() {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
+    if (ctx.state === "suspended") {
+      await ctx.resume();
+    }
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(760, now + 0.055);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.08, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(now);
+    osc.stop(now + 0.075);
+  } catch {
+    // Ignore audio context restrictions prior to first interaction
+  }
+}
+
+// Viber-style soft, warm 3-note ascending marimba/bubble pop chime for incoming messages
 export async function playLoudNotificationSound() {
   try {
     const ctx = getAudioContext();
@@ -47,21 +79,17 @@ export async function playLoudNotificationSound() {
       const mainGain = ctx.createGain();
       const harmonicGain = ctx.createGain();
 
-      // Warm rounded sine fundamental
       osc.type = "sine";
       osc.frequency.setValueAtTime(freq, now + startOffset);
-      // Slight upward pitch bend for Viber's signature bubble-pop feel
       osc.frequency.exponentialRampToValueAtTime(
         freq * 1.015,
         now + startOffset + duration * 0.6
       );
 
-      // Gentle marimba octave shimmer
       softHarmonic.type = "sine";
       softHarmonic.frequency.setValueAtTime(freq * 2, now + startOffset);
-      harmonicGain.gain.setValueAtTime(0.06, now + startOffset);
+      harmonicGain.gain.setValueAtTime(0.05, now + startOffset);
 
-      // Soft, non-harsh envelope
       mainGain.gain.setValueAtTime(0.0001, now + startOffset);
       mainGain.gain.exponentialRampToValueAtTime(
         peakGain,
@@ -84,9 +112,9 @@ export async function playLoudNotificationSound() {
     };
 
     // Classic Viber 3-note ascending pop-chime (G5 -> B5 -> D6)
-    playBubbleNote(783.99, 0.0, 0.13, 0.22);
-    playBubbleNote(987.77, 0.085, 0.14, 0.25);
-    playBubbleNote(1174.66, 0.17, 0.22, 0.28);
+    playBubbleNote(783.99, 0.0, 0.13, 0.2);
+    playBubbleNote(987.77, 0.085, 0.14, 0.23);
+    playBubbleNote(1174.66, 0.17, 0.22, 0.26);
   } catch (err) {
     console.log("Notification chime skipped:", err);
   }

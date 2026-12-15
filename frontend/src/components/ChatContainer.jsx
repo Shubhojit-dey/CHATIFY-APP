@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   CheckCheck,
+  CopyIcon,
   DownloadIcon,
   FileIcon,
   FileTextIcon,
@@ -21,6 +22,7 @@ import {
   ShieldAlertIcon,
   XIcon,
 } from "lucide-react";
+import toast from "react-hot-toast";
 import { useAuthStore } from "../store/useAuthStore";
 import { useChatStore } from "../store/useChatStore";
 import ChatHeader from "./ChatHeader";
@@ -185,6 +187,16 @@ function ChatContainer() {
     }
   };
 
+  const handleCopyText = async (textToCopy) => {
+    if (!textToCopy) return;
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      toast.success("Copied to clipboard");
+    } catch {
+      toast.error("Failed to copy text");
+    }
+  };
+
   const groupReactions = (reactions = []) => {
     const map = {};
     reactions.forEach((r) => {
@@ -248,14 +260,12 @@ function ChatContainer() {
               <p className="text-xs text-slate-200 truncate max-w-xs sm:max-w-md">
                 {activePinnedMsg.text ||
                   (activePinnedMsg.sticker
-                    ? "💟 Sticker"
+                    ? "Sticker"
                     : activePinnedMsg.image
-                    ? "📷 Photo"
+                    ? "Photo"
                     : activePinnedMsg.audio
-                    ? "🎤 Voice message"
-                    : activePinnedMsg.fileName
-                    ? `📎 ${activePinnedMsg.fileName}`
-                    : "Pinned message")}
+                    ? "Voice message"
+                    : activePinnedMsg.fileName || "Pinned message")}
               </p>
             </div>
           </div>
@@ -346,6 +356,17 @@ function ChatContainer() {
                         onClick={(e) => e.stopPropagation()}
                         className="hidden sm:flex opacity-0 group-hover:opacity-100 transition-opacity items-center gap-1 shrink-0 self-center"
                       >
+                        {!msg.isDeletedForEveryone && msg.text && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyText(msg.text)}
+                            className="p-1.5 rounded-full bg-slate-800/90 text-slate-400 hover:text-cyan-400 cursor-pointer"
+                            title="Copy"
+                          >
+                            <CopyIcon className="size-4" />
+                          </button>
+                        )}
+
                         {!msg.isDeletedForEveryone && canInteract && (
                           <>
                             <button
@@ -491,7 +512,7 @@ function ChatContainer() {
                               ) : msg.replyTo.text ? (
                                 <p className="line-clamp-2 break-words">{msg.replyTo.text}</p>
                               ) : msg.replyTo.sticker ? (
-                                <span className="opacity-85">💟 Sticker</span>
+                                <span className="opacity-85">Sticker</span>
                               ) : msg.replyTo.image ? (
                                 <span className="flex items-center gap-1 opacity-85">
                                   <ImageIcon className="size-3.5" /> Photo
@@ -508,7 +529,7 @@ function ChatContainer() {
                             </div>
                           )}
 
-                          {/* STICKER ATTACHMENT (ANIMATED IMAGE, GIF, OR LOOPING VIDEO STICKER) */}
+                          {/* STICKER ATTACHMENT */}
                           {msg.sticker &&
                             (isVideoSticker ? (
                               <video
@@ -612,7 +633,7 @@ function ChatContainer() {
                             </p>
                           )}
 
-                          {/* TIMESTAMP + 3-STAGE WHATSAPP TICKS (SENT -> DELIVERED -> SEEN) */}
+                          {/* TIMESTAMP + 3-STAGE TICKS */}
                           <div
                             className={`text-[11px] mt-1 flex items-center justify-end gap-1.5 ${
                               isStickerOnly
@@ -704,6 +725,17 @@ function ChatContainer() {
                         onClick={(e) => e.stopPropagation()}
                         className="hidden sm:flex opacity-0 group-hover:opacity-100 transition-opacity items-center gap-1 shrink-0 self-center"
                       >
+                        {!msg.isDeletedForEveryone && msg.text && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyText(msg.text)}
+                            className="p-1.5 rounded-full bg-slate-800/90 text-slate-400 hover:text-cyan-400 cursor-pointer"
+                            title="Copy"
+                          >
+                            <CopyIcon className="size-4" />
+                          </button>
+                        )}
+
                         {!msg.isDeletedForEveryone && canInteract && (
                           <>
                             <button
@@ -761,6 +793,20 @@ function ChatContainer() {
                       onClick={(e) => e.stopPropagation()}
                       className="sm:hidden flex items-center gap-1.5 mt-1.5 bg-slate-800/95 border border-slate-700 rounded-full px-2.5 py-1 shadow-lg"
                     >
+                      {!msg.isDeletedForEveryone && msg.text && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleCopyText(msg.text);
+                            setSelectedActionMsgId(null);
+                          }}
+                          className="p-1.5 text-slate-300 hover:text-cyan-400"
+                          title="Copy"
+                        >
+                          <CopyIcon className="size-4" />
+                        </button>
+                      )}
+
                       {!msg.isDeletedForEveryone && canInteract && (
                         <>
                           <button
@@ -837,7 +883,7 @@ function ChatContainer() {
             <div ref={messageEndRef} />
           </div>
         ) : !isGroupChat && !isBlockedByMe && !isBlockedByThem && !isFriend ? (
-          /* 1-ON-1 CONVERSATION REQUEST GATE */
+          /* 1-ON-1 CONNECTION REQUEST GATE */
           <div className="flex flex-col items-center justify-center h-full text-center p-4 sm:p-6">
             <div className="max-w-md w-full bg-slate-800/60 border border-slate-700/60 rounded-2xl p-6 space-y-4">
               {incomingReq ? (
@@ -846,13 +892,13 @@ function ChatContainer() {
                     <UserPlusIcon className="size-7 text-cyan-400" />
                   </div>
                   <h3 className="text-lg font-semibold text-slate-100">
-                    Conversation Request
+                    Connection Request
                   </h3>
                   <p className="text-slate-300 text-sm">
                     <span className="font-semibold text-cyan-400">
                       {selectedUser.username}
                     </span>{" "}
-                    wants to start a friendly conversation with you.
+                    would like to connect with you on Chatify.
                   </p>
                   <div className="flex gap-3 justify-center pt-2">
                     <button
@@ -867,7 +913,7 @@ function ChatContainer() {
                       onClick={() => rejectFriendRequest(incomingReq._id)}
                       className="px-5 py-2.5 rounded-lg bg-slate-700 hover:bg-red-500/20 text-slate-200 hover:text-red-400 font-medium text-sm transition cursor-pointer"
                     >
-                      Deny
+                      Decline
                     </button>
                   </div>
                 </>
@@ -877,14 +923,14 @@ function ChatContainer() {
                     <ClockIcon className="size-7 text-amber-400" />
                   </div>
                   <h3 className="text-lg font-semibold text-slate-100">
-                    Request Sent
+                    Request Pending
                   </h3>
                   <p className="text-slate-400 text-sm">
-                    Waiting for{" "}
+                    Awaiting approval from{" "}
                     <span className="text-slate-200 font-medium">
                       {selectedUser.username}
                     </span>{" "}
-                    to accept your conversation request before you can send messages.
+                    before messaging is enabled.
                   </p>
                   <div className="pt-2">
                     <button
@@ -905,11 +951,11 @@ function ChatContainer() {
                     Connect with {selectedUser.username}
                   </h3>
                   <p className="text-slate-400 text-sm">
-                    Send a friendly conversation request first. Once{" "}
+                    Send a connection request to start messaging{" "}
                     <span className="text-slate-200 font-medium">
                       {selectedUser.username}
-                    </span>{" "}
-                    accepts, you can start chatting!
+                    </span>
+                    .
                   </p>
                   <div className="pt-2">
                     <button
@@ -918,7 +964,7 @@ function ChatContainer() {
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-gradient-to-r from-cyan-500 to-cyan-600 hover:from-cyan-600 hover:to-cyan-700 text-white font-medium text-sm transition cursor-pointer"
                     >
                       <UserPlusIcon className="size-4" />
-                      Send Chat Request
+                      Send Connection Request
                     </button>
                   </div>
                 </>

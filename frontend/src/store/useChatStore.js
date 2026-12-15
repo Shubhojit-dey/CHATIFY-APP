@@ -27,7 +27,6 @@ export const useChatStore = create((set, get) => ({
 
   isUsersLoading: false,
   isMessagesLoading: false,
-  // Sound is ON by default unless explicitly muted by the user
   isSoundEnabled: localStorage.getItem("isSoundEnabled") !== "false",
 
   toggleSound: () => {
@@ -188,7 +187,7 @@ export const useChatStore = create((set, get) => ({
         selectedUser: null,
         activeTab: "chats",
       }));
-      toast.success(`Group "${newGroup.name}" created!`);
+      toast.success(`Group "${newGroup.name}" created`);
       return true;
     } catch (error) {
       toast.error(error.response?.data?.error || "Failed to create group");
@@ -395,7 +394,7 @@ export const useChatStore = create((set, get) => ({
       set({
         outgoingRequests: [res.data.request, ...get().outgoingRequests],
       });
-      toast.success("Conversation request sent!");
+      toast.success("Connection request sent");
     } catch (error) {
       toast.error(error.response?.data?.error || "Failed to send request");
     }
@@ -411,7 +410,7 @@ export const useChatStore = create((set, get) => ({
         incomingRequests: get().incomingRequests.filter((r) => r._id !== requestId),
       });
 
-      toast.success("Conversation request accepted!");
+      toast.success("Connection request accepted");
       get().getMyChatPartners();
     } catch (error) {
       toast.error(error.response?.data?.error || "Failed to accept request");
@@ -424,7 +423,7 @@ export const useChatStore = create((set, get) => ({
       set({
         incomingRequests: get().incomingRequests.filter((r) => r._id !== requestId),
       });
-      toast.success("Conversation request declined");
+      toast.success("Connection request declined");
     } catch (error) {
       toast.error(error.response?.data?.error || "Failed to decline request");
     }
@@ -850,9 +849,7 @@ export const useChatStore = create((set, get) => ({
           ...get().incomingRequests.filter((r) => r._id !== request._id),
         ],
       });
-      toast(`${request.senderId?.username || "Someone"} sent you a chat request!`, {
-        icon: "👋",
-      });
+      toast(`New connection request from ${request.senderId?.username || "a user"}`);
 
       if (get().isSoundEnabled) {
         playLoudNotificationSound();
@@ -864,7 +861,7 @@ export const useChatStore = create((set, get) => ({
         friends: [...new Set([...get().friends, user._id])],
         outgoingRequests: get().outgoingRequests.filter((r) => r._id !== requestId),
       });
-      toast.success(`${user.username} accepted your conversation request!`);
+      toast.success(`${user.username} accepted your connection request`);
       get().getMyChatPartners();
     });
 
@@ -872,7 +869,7 @@ export const useChatStore = create((set, get) => ({
       set({
         outgoingRequests: get().outgoingRequests.filter((r) => r._id !== requestId),
       });
-      toast.error(`${byUsername} declined your conversation request`);
+      toast.error(`${byUsername} declined your connection request`);
     });
 
     socket.on("friendRequestCancelled", ({ requestId }) => {
@@ -981,7 +978,7 @@ export const useChatStore = create((set, get) => ({
       }));
 
       if (adminId !== myId) {
-        toast(`You were added to group "${newGroup.name}"`, { icon: "👥" });
+        toast(`You were added to "${newGroup.name}"`);
       }
     });
 
