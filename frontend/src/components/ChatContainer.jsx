@@ -303,6 +303,10 @@ function ChatContainer() {
                 !msg.isDeletedForEveryone;
               const isVideoFile =
                 Boolean(msg.fileUrl) && (msg.fileType || "").startsWith("video/");
+              const isVideoSticker =
+                Boolean(msg.sticker) &&
+                (msg.sticker.includes("/video/upload/") ||
+                  /\.(mp4|webm)$/i.test(msg.sticker));
               const isActionsVisible =
                 selectedActionMsgId === msg._id || activeEmojiPickerId === msg._id;
 
@@ -321,6 +325,7 @@ function ChatContainer() {
                       isMine ? "justify-end" : "justify-start"
                     }`}
                   >
+                    {/* SENDER AVATAR IN GROUP CHATS */}
                     {isGroupChat && !isMine && (
                       <div className="size-7 rounded-full bg-slate-700/70 flex items-center justify-center overflow-hidden shrink-0 mb-1">
                         {senderObj?.profilePicture ? (
@@ -428,6 +433,7 @@ function ChatContainer() {
                             }`
                       } ${isHighlighted ? "ring-2 ring-cyan-400 scale-[1.01]" : ""}`}
                     >
+                      {/* FLOATING EMOJI PICKER */}
                       {activeEmojiPickerId === msg._id && (
                         <div
                           onClick={(e) => e.stopPropagation()}
@@ -452,6 +458,7 @@ function ChatContainer() {
                         </div>
                       )}
 
+                      {/* SENDER NAME TAG FOR INCOMING GROUP MESSAGES */}
                       {isGroupChat && !isMine && !msg.isDeletedForEveryone && (
                         <p className="text-[11px] font-semibold text-cyan-400 mb-1">
                           {senderObj?.username || "Member"}
@@ -467,6 +474,7 @@ function ChatContainer() {
                         </div>
                       ) : (
                         <>
+                          {/* QUOTED REPLY PREVIEW */}
                           {msg.replyTo && (
                             <div
                               className={`mb-2 px-3 py-1.5 rounded-lg border-l-4 text-xs ${
@@ -500,14 +508,26 @@ function ChatContainer() {
                             </div>
                           )}
 
-                          {msg.sticker && (
-                            <img
-                              src={msg.sticker}
-                              alt="Sticker"
-                              className="size-28 sm:size-32 object-contain select-none"
-                            />
-                          )}
+                          {/* STICKER ATTACHMENT (ANIMATED IMAGE, GIF, OR LOOPING VIDEO STICKER) */}
+                          {msg.sticker &&
+                            (isVideoSticker ? (
+                              <video
+                                src={msg.sticker}
+                                autoPlay
+                                loop
+                                muted
+                                playsInline
+                                className="size-32 sm:size-36 rounded-2xl object-cover select-none"
+                              />
+                            ) : (
+                              <img
+                                src={msg.sticker}
+                                alt="Sticker"
+                                className="size-28 sm:size-32 object-contain select-none"
+                              />
+                            ))}
 
+                          {/* IMAGE ATTACHMENT */}
                           {msg.image && (
                             <img
                               src={msg.image}
@@ -520,6 +540,7 @@ function ChatContainer() {
                             />
                           )}
 
+                          {/* VIDEO OR ANY FILE ATTACHMENT */}
                           {msg.fileUrl &&
                             (isVideoFile ? (
                               <video
@@ -569,6 +590,7 @@ function ChatContainer() {
                               </a>
                             ))}
 
+                          {/* CUSTOM VOICE NOTE PLAYER */}
                           {msg.audio && (
                             <VoiceMessagePlayer
                               src={msg.audio}
@@ -577,6 +599,7 @@ function ChatContainer() {
                             />
                           )}
 
+                          {/* TEXT CONTENT */}
                           {msg.text && (
                             <p
                               className={`${
@@ -646,6 +669,7 @@ function ChatContainer() {
                         </>
                       )}
 
+                      {/* EMOJI REACTIONS BAR */}
                       {groupedReactions.length > 0 && !msg.isDeletedForEveryone && (
                         <div
                           className={`flex flex-wrap gap-1 mt-1.5 ${
@@ -674,6 +698,7 @@ function ChatContainer() {
                       )}
                     </div>
 
+                    {/* DESKTOP HOVER ACTION BUTTONS (RIGHT SIDE FOR RECEIVED MESSAGES) */}
                     {!isMine && (
                       <div
                         onClick={(e) => e.stopPropagation()}
@@ -730,6 +755,7 @@ function ChatContainer() {
                     )}
                   </div>
 
+                  {/* MOBILE TAP-TO-REVEAL ACTION BAR */}
                   {isActionsVisible && !msg.isOptimistic && (
                     <div
                       onClick={(e) => e.stopPropagation()}
@@ -811,6 +837,7 @@ function ChatContainer() {
             <div ref={messageEndRef} />
           </div>
         ) : !isGroupChat && !isBlockedByMe && !isBlockedByThem && !isFriend ? (
+          /* 1-ON-1 CONVERSATION REQUEST GATE */
           <div className="flex flex-col items-center justify-center h-full text-center p-4 sm:p-6">
             <div className="max-w-md w-full bg-slate-800/60 border border-slate-700/60 rounded-2xl p-6 space-y-4">
               {incomingReq ? (
@@ -903,6 +930,7 @@ function ChatContainer() {
         )}
       </div>
 
+      {/* DELETE CONFIRMATION MODAL */}
       {deleteTargetMsg && (
         <div
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
@@ -956,6 +984,7 @@ function ChatContainer() {
         </div>
       )}
 
+      {/* BOTTOM BAR */}
       {isGroupChat ? (
         <MessageInput />
       ) : isBlockedByMe ? (

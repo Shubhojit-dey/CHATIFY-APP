@@ -29,65 +29,65 @@ export function initNotificationAudioUnlock() {
   window.addEventListener("keydown", unlock, { passive: true });
 }
 
+// Viber-style soft, warm 3-note ascending marimba/bubble pop chime
 export async function playLoudNotificationSound() {
-  // 1. Play loud synthesized dual-tone WhatsApp/iOS-style chime at full gain
   try {
     const ctx = getAudioContext();
-    if (ctx) {
-      if (ctx.state === "suspended") {
-        await ctx.resume();
-      }
+    if (!ctx) return;
 
-      const now = ctx.currentTime;
-
-      const playTone = (freq, startOffset, duration) => {
-        const osc = ctx.createOscillator();
-        const harmonic = ctx.createOscillator();
-        const gainNode = ctx.createGain();
-
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(freq, now + startOffset);
-
-        harmonic.type = "triangle";
-        harmonic.frequency.setValueAtTime(freq * 2, now + startOffset);
-
-        const harmonicGain = ctx.createGain();
-        harmonicGain.gain.setValueAtTime(0.28, now + startOffset);
-
-        // Full volume envelope with crisp attack and clean decay
-        gainNode.gain.setValueAtTime(0.001, now + startOffset);
-        gainNode.gain.exponentialRampToValueAtTime(1.0, now + startOffset + 0.015);
-        gainNode.gain.exponentialRampToValueAtTime(
-          0.001,
-          now + startOffset + duration
-        );
-
-        osc.connect(gainNode);
-        harmonic.connect(harmonicGain);
-        harmonicGain.connect(gainNode);
-        gainNode.connect(ctx.destination);
-
-        osc.start(now + startOffset);
-        harmonic.start(now + startOffset);
-        osc.stop(now + startOffset + duration + 0.02);
-        harmonic.stop(now + startOffset + duration + 0.02);
-      };
-
-      // Crisp two-note bell chime (A5 -> E6)
-      playTone(880, 0, 0.22);
-      playTone(1318.51, 0.14, 0.34);
+    if (ctx.state === "suspended") {
+      await ctx.resume();
     }
-  } catch {
-    // Fall back to MP3 playback below
-  }
 
-  // 2. Also trigger MP3 chime at maximum volume (1.0)
-  try {
-    const audio = new Audio("/sounds/notification.mp3");
-    audio.volume = 1.0;
-    audio.currentTime = 0;
-    await audio.play();
-  } catch {
-    // Ignore autoplay restriction if user hasn't interacted yet
+    const now = ctx.currentTime;
+
+    const playBubbleNote = (freq, startOffset, duration, peakGain) => {
+      const osc = ctx.createOscillator();
+      const softHarmonic = ctx.createOscillator();
+      const mainGain = ctx.createGain();
+      const harmonicGain = ctx.createGain();
+
+      // Warm rounded sine fundamental
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now + startOffset);
+      // Slight upward pitch bend for Viber's signature bubble-pop feel
+      osc.frequency.exponentialRampToValueAtTime(
+        freq * 1.015,
+        now + startOffset + duration * 0.6
+      );
+
+      // Gentle marimba octave shimmer
+      softHarmonic.type = "sine";
+      softHarmonic.frequency.setValueAtTime(freq * 2, now + startOffset);
+      harmonicGain.gain.setValueAtTime(0.06, now + startOffset);
+
+      // Soft, non-harsh envelope
+      mainGain.gain.setValueAtTime(0.0001, now + startOffset);
+      mainGain.gain.exponentialRampToValueAtTime(
+        peakGain,
+        now + startOffset + 0.012
+      );
+      mainGain.gain.exponentialRampToValueAtTime(
+        0.0001,
+        now + startOffset + duration
+      );
+
+      osc.connect(mainGain);
+      softHarmonic.connect(harmonicGain);
+      harmonicGain.connect(mainGain);
+      mainGain.connect(ctx.destination);
+
+      osc.start(now + startOffset);
+      softHarmonic.start(now + startOffset);
+      osc.stop(now + startOffset + duration + 0.02);
+      softHarmonic.stop(now + startOffset + duration + 0.02);
+    };
+
+    // Classic Viber 3-note ascending pop-chime (G5 -> B5 -> D6)
+    playBubbleNote(783.99, 0.0, 0.13, 0.22);
+    playBubbleNote(987.77, 0.085, 0.14, 0.25);
+    playBubbleNote(1174.66, 0.17, 0.22, 0.28);
+  } catch (err) {
+    console.log("Notification chime skipped:", err);
   }
 }

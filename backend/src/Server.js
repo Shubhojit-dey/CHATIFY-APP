@@ -7,12 +7,26 @@ import messageRoutes from "./routes/message.route.js";
 import friendRoutes from "./routes/friend.route.js";
 import groupRoutes from "./routes/group.route.js";
 import notificationRoutes from "./routes/notification.route.js";
+import stickerRoutes from "./routes/sticker.route.js";
 import connectDB from "./lib/db.js";
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import { app, server } from "./lib/socket.js";
 
 dotenv.config();
+
+// Prevent transient HTTP/2 keepalive ping errors on closed sessions (e.g., Arcjet/ConnectRPC) from crashing Node
+process.on("uncaughtException", (err) => {
+  if (
+    err?.code === "ERR_HTTP2_INVALID_SESSION" &&
+    err?.stack?.includes("http2-session-manager")
+  ) {
+    console.warn("Ignored closed HTTP/2 session keepalive ping.");
+    return;
+  }
+  console.error("Uncaught Exception:", err);
+  process.exit(1);
+});
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -35,6 +49,7 @@ app.use("/api/messages", messageRoutes);
 app.use("/api/friends", friendRoutes);
 app.use("/api/groups", groupRoutes);
 app.use("/api/notifications", notificationRoutes);
+app.use("/api/stickers", stickerRoutes);
 
 if (process.env.NODE_ENV === "production") {
   const frontendDistPath = path.join(__dirname, "../../frontend/dist");

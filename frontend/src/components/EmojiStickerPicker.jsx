@@ -1,5 +1,16 @@
-import { useMemo, useState } from "react";
-import { SearchIcon, SmileIcon, SparklesIcon, XIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  LoaderIcon,
+  PlusIcon,
+  SearchIcon,
+  SmileIcon,
+  SparklesIcon,
+  Trash2Icon,
+  UserCheckIcon,
+  XIcon,
+} from "lucide-react";
+import { axiosInstance } from "../lib/axios";
+import toast from "react-hot-toast";
 
 const EMOJI_CATEGORIES = [
   {
@@ -52,215 +63,124 @@ const EMOJI_CATEGORIES = [
   },
 ];
 
-const TWEMOJI_BASE = "https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg";
-const s = (hex, label, keywords = "") => ({
-  id: `${hex}-${label.toLowerCase().replace(/\s+/g, "-")}`,
-  label,
-  keywords: `${label} ${keywords}`.toLowerCase(),
-  url: `${TWEMOJI_BASE}/${hex}.svg`,
-});
-
-const STICKER_PACKS = [
-  {
-    id: "moods",
-    icon: "😂",
-    name: "Moods",
-    stickers: [
-      s("1f44b", "Hello", "hi wave hey"),
-      s("1f602", "Haha", "laugh lol funny"),
-      s("1f923", "ROFL", "rolling laugh hilarious"),
-      s("1f60d", "Heart Eyes", "love crush adore"),
-      s("1f970", "Blushing", "love warm cute"),
-      s("1f618", "Kiss", "muah love wink"),
-      s("1f60e", "Cool", "swag sunglasses boss"),
-      s("1f973", "Party", "celebrate birthday woo"),
-      s("1f929", "Starstruck", "wow amazing star"),
-      s("1f607", "Angel", "innocent halo good"),
-      s("1f643", "Silly", "upside down goofy"),
-      s("1f609", "Wink", "flirt playful"),
-      s("1f60a", "Happy", "smile sweet"),
-      s("1f917", "Big Hug", "hug warm cuddle"),
-      s("1f92d", "Oops", "giggle secret"),
-      s("1f92b", "Shhh", "quiet secret hush"),
-      s("1f914", "Thinking", "hmm wonder ponder"),
-      s("1f644", "Eye Roll", "whatever meh"),
-      s("1f62c", "Awkward", "yikes nervous"),
-      s("1f97a", "Please", "puppy eyes cute beg"),
-      s("1f62d", "Sobbing", "cry sad tears"),
-      s("1f622", "Sad", "tear upset"),
-      s("1f631", "OMG", "shocked scream what"),
-      s("1f92f", "Mind Blown", "boom crazy"),
-      s("1f621", "Angry", "mad furious"),
-      s("1f92c", "Furious", "rage swear"),
-      s("1f634", "Sleepy", "tired zzz goodnight"),
-      s("1f912", "Sick", "fever unwell"),
-      s("1f975", "Too Hot", "sweat summer"),
-      s("1f976", "Freezing", "cold winter brr"),
-      s("1f921", "Clown", "joker silly"),
-    ],
-  },
-  {
-    id: "love",
-    icon: "💖",
-    name: "Love",
-    stickers: [
-      s("2764", "Red Heart", "love"),
-      s("1f496", "Sparkle Heart", "love shine"),
-      s("1f497", "Growing Heart", "love beat"),
-      s("1f493", "Heartbeat", "pulse love"),
-      s("1f49e", "Revolving", "hearts love"),
-      s("1f495", "Two Hearts", "couple love"),
-      s("1f498", "Cupid", "arrow love"),
-      s("1f49d", "Love Gift", "ribbon heart"),
-      s("1f49c", "Purple Heart", "love"),
-      s("1f499", "Blue Heart", "love"),
-      s("1f49a", "Green Heart", "love"),
-      s("1f9e1", "Orange Heart", "love"),
-      s("1f90d", "White Heart", "pure love"),
-      s("1f5a4", "Black Heart", "dark love"),
-      s("1f494", "Heartbreak", "sad broken"),
-      s("1f48b", "Kiss Mark", "lips love"),
-      s("1f48c", "Love Letter", "mail heart"),
-      s("1f339", "Rose", "flower romantic"),
-      s("1f490", "Bouquet", "flowers gift"),
-      s("1f9f8", "Teddy Bear", "cute plush love"),
-    ],
-  },
-  {
-    id: "animals",
-    icon: "🐶",
-    name: "Animals",
-    stickers: [
-      s("1f436", "Puppy", "dog cute"),
-      s("1f431", "Kitty", "cat meow cute"),
-      s("1f43b", "Bear", "cute"),
-      s("1f43c", "Panda", "cute bear"),
-      s("1f428", "Koala", "cute"),
-      s("1f42f", "Tiger", "cat roar"),
-      s("1f981", "Lion", "king roar"),
-      s("1f437", "Piggy", "oink cute"),
-      s("1f438", "Froggy", "frog cute"),
-      s("1f435", "Monkey", "cheeky"),
-      s("1f648", "See No Evil", "shy monkey"),
-      s("1f649", "Hear No Evil", "monkey"),
-      s("1f64a", "Speak No Evil", "oops monkey"),
-      s("1f984", "Unicorn", "magic rainbow"),
-      s("1f430", "Bunny", "rabbit cute"),
-      s("1f98a", "Fox", "clever cute"),
-      s("1f427", "Penguin", "cute bird"),
-      s("1f423", "Chick", "baby bird cute"),
-      s("1f989", "Owl", "wise night"),
-      s("1f419", "Octopus", "sea cute"),
-      s("1f98b", "Butterfly", "pretty"),
-      s("1f422", "Turtle", "slow cute"),
-      s("1f433", "Whale", "ocean"),
-      s("1f988", "Shark", "ocean"),
-    ],
-  },
-  {
-    id: "gestures",
-    icon: "👍",
-    name: "Gestures",
-    stickers: [
-      s("1f44d", "Thumbs Up", "yes ok good"),
-      s("1f44e", "Thumbs Down", "no bad"),
-      s("1f44f", "Applause", "clap bravo"),
-      s("1f64c", "Hooray", "celebrate hands"),
-      s("1f64f", "Thank You", "please pray namaste"),
-      s("1f91d", "Handshake", "deal agree"),
-      s("1f44c", "Perfect", "ok nice"),
-      s("1f90c", "Chef Kiss", "bellissimo"),
-      s("270c", "Peace", "victory v"),
-      s("1f91e", "Good Luck", "crossed fingers hope"),
-      s("1f91f", "Love You", "rock sign"),
-      s("1f918", "Rock On", "metal"),
-      s("1f919", "Call Me", "shaka"),
-      s("1f4aa", "Strong", "muscle flex gym"),
-      s("1faf6", "Heart Hands", "love hands"),
-      s("270a", "Power", "fist"),
-      s("1f44a", "Fist Bump", "bro punch"),
-      s("1f64b", "Me!", "raise hand"),
-      s("1f937", "Dunno", "shrug"),
-      s("1f926", "Facepalm", "oh no"),
-    ],
-  },
-  {
-    id: "party",
-    icon: "🔥",
-    name: "Party & Cool",
-    stickers: [
-      s("1f389", "Tada!", "party congrats"),
-      s("1f38a", "Confetti", "party celebrate"),
-      s("1f388", "Balloon", "birthday party"),
-      s("1f381", "Gift", "present surprise"),
-      s("1f382", "Birthday Cake", "happy birthday"),
-      s("1f942", "Cheers", "toast drinks"),
-      s("1f525", "On Fire", "lit hot awesome"),
-      s("2728", "Sparkles", "magic shiny"),
-      s("1f31f", "Superstar", "glow star"),
-      s("1f4af", "100%", "hundred facts"),
-      s("1f3c6", "Champion", "trophy winner"),
-      s("1f947", "1st Place", "gold medal"),
-      s("1f3af", "Bullseye", "target goal"),
-      s("1f3ae", "Gaming", "controller play"),
-      s("1f3a7", "Music", "headphones vibe"),
-      s("1f451", "King / Queen", "crown royal"),
-      s("1f48e", "Diamond", "gem rare"),
-      s("1f680", "Rocket", "launch fast moon"),
-      s("1f47b", "Ghost", "boo spooky"),
-      s("1f47d", "Alien", "ufo space"),
-      s("1f916", "Robot", "bot tech"),
-      s("1f4a9", "Poop", "funny joke"),
-      s("1f308", "Rainbow", "colorful"),
-    ],
-  },
-  {
-    id: "food",
-    icon: "🍕",
-    name: "Food",
-    stickers: [
-      s("1f355", "Pizza", "hungry food"),
-      s("1f354", "Burger", "food lunch"),
-      s("1f35f", "Fries", "snacks"),
-      s("1f32e", "Taco", "mexican food"),
-      s("1f363", "Sushi", "japanese food"),
-      s("1f35c", "Ramen", "noodles hot"),
-      s("1f369", "Donut", "sweet dessert"),
-      s("1f36a", "Cookie", "sweet snack"),
-      s("1f370", "Cake", "dessert sweet"),
-      s("1f36b", "Chocolate", "sweet"),
-      s("1f366", "Ice Cream", "cold sweet"),
-      s("2615", "Coffee", "tea morning cafe"),
-      s("1f9cb", "Boba Tea", "bubble tea drink"),
-      s("1f379", "Tropical", "juice drink"),
-      s("1f37a", "Cheers Beer", "drink party"),
-      s("1f349", "Watermelon", "fruit summer"),
-      s("1f353", "Strawberry", "fruit sweet"),
-      s("1f951", "Avocado", "healthy green"),
-    ],
-  },
+const QUICK_SEARCH_TAGS = [
+  { label: "All", query: "" },
+  { label: "Love", query: "love" },
+  { label: "Laugh", query: "laugh" },
+  { label: "Party", query: "party" },
+  { label: "Cute", query: "cute" },
+  { label: "Sad", query: "cry" },
+  { label: "Fire", query: "fire" },
 ];
 
+const MAX_CUSTOM_STICKER_BYTES = 8 * 1024 * 1024; // 8 MB for GIF/video/photo stickers
+
 function EmojiStickerPicker({ isOpen, onClose, onSelectEmoji, onSelectSticker }) {
-  const [activeMode, setActiveMode] = useState("emojis");
+  const [activeMode, setActiveMode] = useState("stickers"); // emojis | stickers | custom
   const [activeCategory, setActiveCategory] = useState("smileys");
-  const [activePackId, setActivePackId] = useState("moods");
+
+  // Online animated sticker search states
   const [stickerSearch, setStickerSearch] = useState("");
+  const [onlineStickers, setOnlineStickers] = useState([]);
+  const [isSearchingOnline, setIsSearchingOnline] = useState(false);
 
-  const allStickers = useMemo(
-    () => STICKER_PACKS.flatMap((pack) => pack.stickers),
-    []
-  );
+  // User custom stickers states
+  const [customStickers, setCustomStickers] = useState([]);
+  const [isLoadingCustom, setIsLoadingCustom] = useState(false);
+  const [isUploadingCustom, setIsUploadingCustom] = useState(false);
+  const customFileInputRef = useRef(null);
 
-  const displayedStickers = useMemo(() => {
-    const query = stickerSearch.trim().toLowerCase();
-    if (query) {
-      return allStickers.filter((item) => item.keywords.includes(query));
+  // Fetch user's saved custom stickers when opened
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    setIsLoadingCustom(true);
+    axiosInstance
+      .get("/stickers/my")
+      .then((res) => {
+        if (!cancelled) setCustomStickers(res.data.stickers || []);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsLoadingCustom(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
+
+  // Debounced live online animated sticker search
+  useEffect(() => {
+    if (!isOpen || activeMode !== "stickers") return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setIsSearchingOnline(true);
+      try {
+        const res = await axiosInstance.get("/stickers/search", {
+          params: { q: stickerSearch.trim() },
+        });
+        if (!cancelled) {
+          setOnlineStickers(res.data.stickers || []);
+        }
+      } catch {
+        if (!cancelled) setOnlineStickers([]);
+      } finally {
+        if (!cancelled) setIsSearchingOnline(false);
+      }
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, activeMode, stickerSearch]);
+
+  const handleUploadCustomSticker = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
+      toast.error("Select an image, animated GIF, WebP, or short video");
+      return;
     }
-    const pack =
-      STICKER_PACKS.find((p) => p.id === activePackId) || STICKER_PACKS[0];
-    return pack.stickers;
-  }, [stickerSearch, activePackId, allStickers]);
+
+    if (file.size > MAX_CUSTOM_STICKER_BYTES) {
+      toast.error("Custom sticker must be under 8 MB");
+      if (customFileInputRef.current) customFileInputRef.current.value = "";
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onloadend = async () => {
+      setIsUploadingCustom(true);
+      try {
+        const res = await axiosInstance.post("/stickers/custom", {
+          stickerData: reader.result,
+          fileType: file.type,
+        });
+        setCustomStickers(res.data.stickers || []);
+        toast.success("Custom sticker saved to My Stickers!");
+      } catch (err) {
+        toast.error(err.response?.data?.error || "Failed to save custom sticker");
+      } finally {
+        setIsUploadingCustom(false);
+        if (customFileInputRef.current) customFileInputRef.current.value = "";
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleDeleteCustomSticker = async (e, stickerId) => {
+    e.stopPropagation();
+    try {
+      await axiosInstance.delete(`/stickers/custom/${stickerId}`);
+      setCustomStickers((prev) => prev.filter((s) => s._id !== stickerId));
+      toast.success("Sticker removed");
+    } catch {
+      toast.error("Could not delete sticker");
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -270,15 +190,15 @@ function EmojiStickerPicker({ isOpen, onClose, onSelectEmoji, onSelectSticker })
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="w-full max-w-sm sm:w-80 bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden z-40"
+      className="w-full max-w-sm sm:w-96 bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden z-40"
     >
-      {/* TOP MODE SWITCHER: EMOJIS VS STICKERS */}
-      <div className="flex items-center justify-between px-3 py-2 bg-slate-900/80 border-b border-slate-700/70">
-        <div className="flex items-center gap-1.5">
+      {/* TOP MODE TABS: EMOJIS | ANIMATED STICKERS | MY STICKERS */}
+      <div className="flex items-center justify-between px-2.5 py-2 bg-slate-900/85 border-b border-slate-700/70 gap-1">
+        <div className="flex items-center gap-1 overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveMode("emojis")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer shrink-0 ${
               activeMode === "emojis"
                 ? "bg-cyan-500/20 text-cyan-400 border border-cyan-500/30"
                 : "text-slate-400 hover:text-slate-200"
@@ -291,21 +211,34 @@ function EmojiStickerPicker({ isOpen, onClose, onSelectEmoji, onSelectSticker })
           <button
             type="button"
             onClick={() => setActiveMode("stickers")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer shrink-0 ${
               activeMode === "stickers"
                 ? "bg-cyan-500/20 text-cyan-400 border border-cyan-500/30"
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
             <SparklesIcon className="size-3.5" />
-            <span>Stickers ({allStickers.length})</span>
+            <span>Animated</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveMode("custom")}
+            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer shrink-0 ${
+              activeMode === "custom"
+                ? "bg-cyan-500/20 text-cyan-400 border border-cyan-500/30"
+                : "text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            <UserCheckIcon className="size-3.5" />
+            <span>My Stickers</span>
           </button>
         </div>
 
         <button
           type="button"
           onClick={onClose}
-          className="p-1 rounded-lg text-slate-400 hover:text-slate-200 cursor-pointer"
+          className="p-1 rounded-lg text-slate-400 hover:text-slate-200 cursor-pointer shrink-0"
           title="Close"
         >
           <XIcon className="size-4" />
@@ -332,7 +265,7 @@ function EmojiStickerPicker({ isOpen, onClose, onSelectEmoji, onSelectSticker })
             ))}
           </div>
 
-          <div className="h-52 overflow-y-auto p-2.5 grid grid-cols-8 gap-1">
+          <div className="h-56 overflow-y-auto p-2.5 grid grid-cols-8 gap-1">
             {currentCategory.emojis.map((emoji, idx) => (
               <button
                 key={`${currentCategory.id}-${idx}`}
@@ -345,17 +278,17 @@ function EmojiStickerPicker({ isOpen, onClose, onSelectEmoji, onSelectSticker })
             ))}
           </div>
         </>
-      ) : (
+      ) : activeMode === "stickers" ? (
         <>
-          {/* STICKER SEARCH BAR */}
-          <div className="px-2.5 pt-2 pb-1.5 bg-slate-800/95">
+          {/* ONLINE ANIMATED STICKER SEARCH BAR */}
+          <div className="px-2.5 pt-2 pb-1.5 bg-slate-800/95 space-y-1.5">
             <div className="relative flex items-center">
               <SearchIcon className="size-3.5 text-slate-400 absolute left-2.5 pointer-events-none" />
               <input
                 type="text"
                 value={stickerSearch}
                 onChange={(e) => setStickerSearch(e.target.value)}
-                placeholder="Search stickers (love, party, cat, fire...)"
+                placeholder="Search animated stickers online..."
                 className="w-full bg-slate-900/80 border border-slate-700 rounded-lg py-1.5 pl-8 pr-7 text-xs text-slate-200 placeholder-slate-400 focus:outline-none focus:border-cyan-500"
               />
               {stickerSearch && (
@@ -368,37 +301,41 @@ function EmojiStickerPicker({ isOpen, onClose, onSelectEmoji, onSelectSticker })
                 </button>
               )}
             </div>
+
+            {/* QUICK CATEGORY CHIPS */}
+            <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+              {QUICK_SEARCH_TAGS.map((tag) => {
+                const isSelected = stickerSearch.toLowerCase() === tag.query;
+                return (
+                  <button
+                    key={tag.label}
+                    type="button"
+                    onClick={() => setStickerSearch(tag.query)}
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-medium transition cursor-pointer shrink-0 ${
+                      isSelected
+                        ? "bg-cyan-500/25 text-cyan-300 border border-cyan-500/40"
+                        : "bg-slate-900/60 text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {tag.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          {/* STICKER PACK TABS */}
-          {!stickerSearch.trim() && (
-            <div className="flex items-center justify-between px-2 py-1 border-b border-slate-700/60 bg-slate-900/40 overflow-x-auto">
-              {STICKER_PACKS.map((pack) => (
-                <button
-                  key={pack.id}
-                  type="button"
-                  onClick={() => setActivePackId(pack.id)}
-                  title={pack.name}
-                  className={`px-2 py-1 rounded-lg text-sm transition cursor-pointer shrink-0 ${
-                    activePackId === pack.id
-                      ? "bg-cyan-500/20 border border-cyan-500/40 scale-105"
-                      : "opacity-70 hover:opacity-100"
-                  }`}
-                >
-                  {pack.icon}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* STICKER GRID */}
+          {/* ANIMATED STICKER RESULTS GRID */}
           <div className="h-52 overflow-y-auto p-2.5 grid grid-cols-4 gap-2">
-            {displayedStickers.length === 0 ? (
+            {isSearchingOnline ? (
+              <div className="col-span-4 flex items-center justify-center py-10 text-cyan-400">
+                <LoaderIcon className="size-6 animate-spin" />
+              </div>
+            ) : onlineStickers.length === 0 ? (
               <div className="col-span-4 text-center py-8 text-xs text-slate-400">
-                No stickers matching &ldquo;{stickerSearch}&rdquo;
+                No animated stickers found for &ldquo;{stickerSearch}&rdquo;
               </div>
             ) : (
-              displayedStickers.map((sticker) => (
+              onlineStickers.map((sticker) => (
                 <button
                   key={sticker.id}
                   type="button"
@@ -410,7 +347,7 @@ function EmojiStickerPicker({ isOpen, onClose, onSelectEmoji, onSelectSticker })
                     src={sticker.url}
                     alt={sticker.label}
                     loading="lazy"
-                    className="size-11 object-contain pointer-events-none"
+                    className="size-12 object-contain pointer-events-none"
                   />
                   <span className="text-[10px] text-slate-400 mt-1 truncate max-w-full">
                     {sticker.label}
@@ -420,6 +357,93 @@ function EmojiStickerPicker({ isOpen, onClose, onSelectEmoji, onSelectSticker })
             )}
           </div>
         </>
+      ) : (
+        /* USER'S CUSTOM STICKERS PACK (IMAGE, GIF, WEBP, OR SHORT VIDEO) */
+        <div className="p-2.5 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-slate-400">
+              Photo, GIF, WebP or short video stickers
+            </span>
+            <button
+              type="button"
+              disabled={isUploadingCustom}
+              onClick={() => customFileInputRef.current?.click()}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-600 text-slate-950 font-semibold text-xs transition disabled:opacity-50 cursor-pointer"
+            >
+              {isUploadingCustom ? (
+                <LoaderIcon className="size-3.5 animate-spin" />
+              ) : (
+                <PlusIcon className="size-3.5" />
+              )}
+              <span>{isUploadingCustom ? "Saving..." : "Add Sticker"}</span>
+            </button>
+            <input
+              type="file"
+              accept="image/*,video/mp4,video/webm"
+              ref={customFileInputRef}
+              onChange={handleUploadCustomSticker}
+              className="hidden"
+            />
+          </div>
+
+          <div className="h-52 overflow-y-auto grid grid-cols-3 gap-2">
+            {isLoadingCustom ? (
+              <div className="col-span-3 flex items-center justify-center py-10 text-cyan-400">
+                <LoaderIcon className="size-6 animate-spin" />
+              </div>
+            ) : customStickers.length === 0 ? (
+              <div className="col-span-3 flex flex-col items-center justify-center text-center py-8 px-4 space-y-2">
+                <p className="text-xs text-slate-300 font-medium">
+                  No custom stickers yet
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  Tap <strong>+ Add Sticker</strong> to turn any image, GIF, or short video into your own sticker!
+                </p>
+              </div>
+            ) : (
+              customStickers.map((sticker) => {
+                const isVideo =
+                  sticker.isVideo ||
+                  sticker.url?.includes("/video/upload/") ||
+                  /\.(mp4|webm)$/i.test(sticker.url || "");
+
+                return (
+                  <div
+                    key={sticker._id}
+                    onClick={() => onSelectSticker(sticker.url)}
+                    className="relative group flex items-center justify-center p-1.5 rounded-xl bg-slate-900/60 hover:bg-slate-700/70 border border-slate-700/50 hover:border-cyan-500/40 cursor-pointer aspect-square overflow-hidden"
+                  >
+                    {isVideo ? (
+                      <video
+                        src={sticker.url}
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        className="size-full object-cover rounded-lg pointer-events-none"
+                      />
+                    ) : (
+                      <img
+                        src={sticker.url}
+                        alt="Custom sticker"
+                        className="size-full object-contain rounded-lg pointer-events-none"
+                      />
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteCustomSticker(e, sticker._id)}
+                      title="Delete sticker"
+                      className="absolute top-1 right-1 p-1 rounded-full bg-slate-950/80 text-slate-300 hover:text-red-400 opacity-85 sm:opacity-0 sm:group-hover:opacity-100 transition cursor-pointer"
+                    >
+                      <Trash2Icon className="size-3" />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

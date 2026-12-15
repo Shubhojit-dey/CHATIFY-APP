@@ -5,15 +5,17 @@ import cloudinary from "../lib/cloudinary.js";
 import { getReceiverSocketId, io } from "../lib/socket.js";
 import { sendPushNotificationToUser } from "../lib/webPush.js";
 
-const ALLOWED_STICKER_PREFIXES = [
-  "https://cdn.jsdelivr.net/gh/twitter/twemoji@",
-  "https://cdn.jsdelivr.net/npm/openmoji@",
+const ALLOWED_STICKER_PATTERNS = [
+  /^https:\/\/fonts\.gstatic\.com\/s\/e\/notoemoji\//,
+  /^https:\/\/cdn\.jsdelivr\.net\/gh\/twitter\/twemoji@/,
+  /^https:\/\/res\.cloudinary\.com\//,
+  /^https:\/\/media\d*\.giphy\.com\//,
 ];
 
 const sanitizeSticker = (sticker) => {
   if (typeof sticker !== "string") return "";
   const trimmed = sticker.trim();
-  return ALLOWED_STICKER_PREFIXES.some((prefix) => trimmed.startsWith(prefix))
+  return ALLOWED_STICKER_PATTERNS.some((regex) => regex.test(trimmed))
     ? trimmed
     : "";
 };

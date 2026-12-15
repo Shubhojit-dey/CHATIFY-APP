@@ -21,8 +21,7 @@ import {
   syncExistingPushSubscription,
   unsubscribeFromPushNotifications,
 } from "../lib/pushNotifications";
-
-const mouseClickSound = new Audio("/sounds/mouse-click.mp3");
+import { playLoudNotificationSound } from "../lib/notificationSound";
 
 function ProfileHeader() {
   const { logout, authUser, updateProfile } = useAuthStore();
@@ -110,7 +109,6 @@ function ProfileHeader() {
       <div className="px-4 py-3.5 sm:p-5 border-b border-slate-700/50 safe-top">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            {/* AVATAR */}
             <div className="avatar online shrink-0">
               <button
                 type="button"
@@ -140,7 +138,6 @@ function ProfileHeader() {
               />
             </div>
 
-            {/* USERNAME & ONLINE TEXT */}
             <div className="min-w-0">
               <h3 className="text-slate-200 font-medium text-sm max-w-[125px] truncate">
                 {authUser?.username}
@@ -149,9 +146,7 @@ function ProfileHeader() {
             </div>
           </div>
 
-          {/* ACTION BUTTONS */}
           <div className="flex gap-1 sm:gap-1.5 items-center shrink-0">
-            {/* PUSH NOTIFICATION TOGGLE BTN */}
             <button
               type="button"
               disabled={isPushLoading}
@@ -174,25 +169,25 @@ function ProfileHeader() {
               )}
             </button>
 
-            {/* SOUND TOGGLE BTN */}
             <button
               type="button"
               className="p-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-700/50 transition-colors cursor-pointer"
               onClick={() => {
-                mouseClickSound.currentTime = 0;
-                mouseClickSound.play().catch((error) => console.log("Audio play failed:", error));
+                const willEnable = !isSoundEnabled;
                 toggleSound();
+                if (willEnable) {
+                  playLoudNotificationSound();
+                }
               }}
-              title={isSoundEnabled ? "Mute sounds" : "Unmute sounds"}
+              title={isSoundEnabled ? "Mute notification sound" : "Unmute notification sound"}
             >
               {isSoundEnabled ? (
-                <Volume2Icon className="size-4" />
+                <Volume2Icon className="size-4 text-cyan-400" />
               ) : (
                 <VolumeOffIcon className="size-4" />
               )}
             </button>
 
-            {/* LOGOUT BTN */}
             <button
               type="button"
               className="p-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-700/50 transition-colors cursor-pointer"
@@ -202,7 +197,6 @@ function ProfileHeader() {
               <LogOutIcon className="size-4" />
             </button>
 
-            {/* THREE-DOT MENU */}
             <div className="relative" ref={menuRef}>
               <button
                 type="button"
@@ -247,7 +241,6 @@ function ProfileHeader() {
         </div>
       </div>
 
-      {/* EDIT USER DETAILS MODAL */}
       <EditProfileModal
         isOpen={isEditModalOpen}
         onClose={() => setIsEditModalOpen(false)}

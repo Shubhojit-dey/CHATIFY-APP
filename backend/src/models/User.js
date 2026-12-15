@@ -12,6 +12,15 @@ const pushSubscriptionSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const customStickerSchema = new mongoose.Schema(
+  {
+    url: { type: String, required: true },
+    isVideo: { type: Boolean, default: false },
+    createdAt: { type: Date, default: Date.now },
+  },
+  { _id: true }
+);
+
 const userSchema = new mongoose.Schema(
   {
     username: {
@@ -59,6 +68,10 @@ const userSchema = new mongoose.Schema(
     lastSeen: {
       type: Date,
       default: Date.now,
+    },
+    customStickers: {
+      type: [customStickerSchema],
+      default: [],
     },
     pushSubscriptions: {
       type: [pushSubscriptionSchema],
