@@ -2,7 +2,7 @@ import Message from "../models/Message.js";
 import Group from "../models/Group.js";
 import User from "../models/User.js";
 import cloudinary from "../lib/cloudinary.js";
-import { getReceiverSocketId, io } from "../lib/socket.js";
+import { getReceiverSocketId, io, isUserViewingChat } from "../lib/socket.js";
 import { sendPushNotificationToUser } from "../lib/webPush.js";
 
 const ALLOWED_STICKER_PATTERNS = [
@@ -160,7 +160,7 @@ export const sendMessage = async (req, res) => {
     );
     if (!isFriend) {
       return res.status(403).json({
-        error: "Send a conversation request and wait for acceptance before messaging",
+        error: "Send a connection request and wait for acceptance before messaging",
       });
     }
 
@@ -268,41 +268,48 @@ export const sendMessage = async (req, res) => {
       io.to(receiverSocketId).emit("newMessage", newMessage);
     }
 
-    const unreadCount = await Message.countDocuments({
-      groupId: null,
-      senderId: myId,
-      receiverId: userToChatId,
-      isRead: false,
-      deletedFor: { $ne: userToChatId },
+    // Only send Web Push notification if recipient does NOT already have this chat open & visible
+    const isRecipientViewingThisChat = isUserViewingChat(userToChatId, {
+      chatUserId: myId.toString(),
     });
 
-    const previewBody = trimmedText
-      ? trimmedText
-      : cleanSticker
-      ? "💟 Sent a sticker"
-      : imageUrl
-      ? "📷 Sent a photo"
-      : audioUrl
-      ? "🎤 Sent a voice message"
-      : fileUrl
-      ? `📎 ${fileName || "Sent a file"}`
-      : "New message";
+    if (!isRecipientViewingThisChat) {
+      const unreadCount = await Message.countDocuments({
+        groupId: null,
+        senderId: myId,
+        receiverId: userToChatId,
+        isRead: false,
+        deletedFor: { $ne: userToChatId },
+      });
 
-    const notificationTitle =
-      unreadCount > 1
-        ? `${sender.username} (${unreadCount} new messages)`
-        : sender.username;
+      const previewBody = trimmedText
+        ? trimmedText
+        : cleanSticker
+        ? "Sent a sticker"
+        : imageUrl
+        ? "Sent a photo"
+        : audioUrl
+        ? "Sent a voice message"
+        : fileUrl
+        ? fileName || "Sent a file"
+        : "New message";
 
-    sendPushNotificationToUser(userToChatId, {
-      type: "new_message",
-      title: notificationTitle,
-      body: previewBody,
-      icon: sender.profilePicture || "/App_logo.jpeg",
-      tag: `chat-${myId.toString()}`,
-      senderId: myId.toString(),
-      unreadCount,
-      url: `/?chat=${myId.toString()}`,
-    });
+      const notificationTitle =
+        unreadCount > 1
+          ? `${sender.username} (${unreadCount} new messages)`
+          : sender.username;
+
+      sendPushNotificationToUser(userToChatId, {
+        type: "new_message",
+        title: notificationTitle,
+        body: previewBody,
+        icon: sender.profilePicture || "/App_logo.jpeg",
+        tag: `chat-${myId.toString()}`,
+        senderId: myId.toString(),
+        unreadCount,
+        url: `/?chat=${myId.toString()}`,
+      });
+    }
 
     return res.status(201).json({
       message: newMessage,
@@ -328,8 +335,8 @@ export const editMessage = async (req, res) => {
       return res.status(400).json({ error: "Edited message text cannot be empty" });
     }
 
-    if (text.trim().length > 2000) {
-      return res.status(400).json({ error: "Message exceeds 2000 characters" });
+    if (text.trim().length > 10000) {
+      return res.status(400).json({ error: "Message exceeds 10000 characters" });
     }
 
     const message = await Message.findById(messageId);

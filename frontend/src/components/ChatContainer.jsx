@@ -65,6 +65,46 @@ const getFileCategoryIcon = (fileType = "", fileName = "") => {
   return <FileIcon className="size-5" />;
 };
 
+const URL_REGEX = /((?:https?:\/\/|www\.)[^\s<]+)/gi;
+
+const renderTextWithClickableLinks = (text, isMine) => {
+  if (!text) return null;
+
+  const parts = text.split(URL_REGEX);
+  return parts.map((part, index) => {
+    if (!part) return null;
+
+    if (/^(?:https?:\/\/|www\.)/i.test(part)) {
+      // Strip trailing sentence punctuation so links like "https://example.com." open cleanly
+      const match = part.match(/^(.*?)([.,!?;:]+)?$/);
+      const cleanUrl = match ? match[1] : part;
+      const trailingPunctuation = match?.[2] || "";
+      const href = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : `https://${cleanUrl}`;
+
+      return (
+        <span key={index}>
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className={`underline underline-offset-2 font-medium break-all transition ${
+              isMine
+                ? "text-white decoration-white/80 hover:decoration-white"
+                : "text-cyan-400 decoration-cyan-400/75 hover:text-cyan-300"
+            }`}
+          >
+            {cleanUrl}
+          </a>
+          {trailingPunctuation}
+        </span>
+      );
+    }
+
+    return <span key={index}>{part}</span>;
+  });
+};
+
 function ChatContainer() {
   const {
     selectedUser,
@@ -620,7 +660,7 @@ function ChatContainer() {
                             />
                           )}
 
-                          {/* TEXT CONTENT */}
+                          {/* TEXT CONTENT WITH CLICKABLE LINKS */}
                           {msg.text && (
                             <p
                               className={`${
@@ -629,7 +669,7 @@ function ChatContainer() {
                                   : ""
                               } text-sm sm:text-[15px] whitespace-pre-wrap break-words leading-relaxed`}
                             >
-                              {msg.text}
+                              {renderTextWithClickableLinks(msg.text, isMine)}
                             </p>
                           )}
 

@@ -50,6 +50,39 @@ function ChatPage() {
     subscribeToGlobalEvents();
   }, [socket, subscribeToGlobalEvents]);
 
+  // Tell the server which chat is currently open & visible so it skips redundant push notifications
+  useEffect(() => {
+    if (!socket) return;
+
+    const syncActiveChatToServer = () => {
+      const isVisible =
+        typeof document !== "undefined" && document.visibilityState === "visible";
+
+      socket.emit("setActiveChat", {
+        chatUserId: isVisible && selectedUser?._id ? selectedUser._id : null,
+        groupId: isVisible && selectedGroup?._id ? selectedGroup._id : null,
+      });
+    };
+
+    const clearActiveChatOnHide = () => {
+      socket.emit("setActiveChat", { chatUserId: null, groupId: null });
+    };
+
+    syncActiveChatToServer();
+
+    document.addEventListener("visibilitychange", syncActiveChatToServer);
+    window.addEventListener("focus", syncActiveChatToServer);
+    window.addEventListener("pageshow", syncActiveChatToServer);
+    window.addEventListener("pagehide", clearActiveChatOnHide);
+
+    return () => {
+      document.removeEventListener("visibilitychange", syncActiveChatToServer);
+      window.removeEventListener("focus", syncActiveChatToServer);
+      window.removeEventListener("pageshow", syncActiveChatToServer);
+      window.removeEventListener("pagehide", clearActiveChatOnHide);
+    };
+  }, [socket, selectedUser?._id, selectedGroup?._id]);
+
   useEffect(() => {
     const tabParam = searchParams.get("tab");
     const chatUserId = searchParams.get("chat");

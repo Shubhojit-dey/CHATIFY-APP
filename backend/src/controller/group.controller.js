@@ -2,7 +2,7 @@ import Group from "../models/Group.js";
 import Message from "../models/Message.js";
 import User from "../models/User.js";
 import cloudinary from "../lib/cloudinary.js";
-import { getReceiverSocketId, io } from "../lib/socket.js";
+import { getReceiverSocketId, io, isUserViewingChat } from "../lib/socket.js";
 import { sendPushNotificationToUser } from "../lib/webPush.js";
 
 const ALLOWED_STICKER_PATTERNS = [
@@ -376,13 +376,13 @@ export const sendGroupMessage = async (req, res) => {
     const previewText = trimmedText
       ? trimmedText
       : cleanSticker
-      ? "💟 Sent a sticker"
+      ? "Sent a sticker"
       : imageUrl
-      ? "📷 Sent a photo"
+      ? "Sent a photo"
       : audioUrl
-      ? "🎤 Sent a voice message"
+      ? "Sent a voice message"
       : fileUrl
-      ? `📎 ${fileName || "Sent a file"}`
+      ? fileName || "Sent a file"
       : "New group message";
 
     const otherMemberIds = group.members
@@ -390,6 +390,9 @@ export const sendGroupMessage = async (req, res) => {
       .filter((id) => id !== myId.toString());
 
     otherMemberIds.forEach((memberId) => {
+      // Skip Web Push alert if this member is already viewing this group chat
+      if (isUserViewingChat(memberId, { groupId })) return;
+
       sendPushNotificationToUser(memberId, {
         type: "group_message",
         title: `${group.name}`,

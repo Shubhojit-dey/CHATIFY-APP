@@ -20,9 +20,23 @@ const io = new Server(server, {
 io.use(socketAuthMiddleware);
 
 const userSocketMap = {};
+const userActiveChatMap = {}; // { [userId]: { chatUserId: string | null, groupId: string | null } }
 
 export function getReceiverSocketId(userId) {
   return userSocketMap[userId];
+}
+
+export function isUserViewingChat(userId, { chatUserId = null, groupId = null } = {}) {
+  const userIdStr = userId ? String(userId) : "";
+  if (!userIdStr || !userSocketMap[userIdStr]) return false;
+
+  const active = userActiveChatMap[userIdStr];
+  if (!active) return false;
+
+  if (chatUserId && active.chatUserId === String(chatUserId)) return true;
+  if (groupId && active.groupId === String(groupId)) return true;
+
+  return false;
 }
 
 export async function broadcastOnlineUsers() {
@@ -119,6 +133,13 @@ io.on("connection", async (socket) => {
 
   await broadcastOnlineUsers();
 
+  socket.on("setActiveChat", ({ chatUserId, groupId } = {}) => {
+    userActiveChatMap[userId] = {
+      chatUserId: chatUserId ? String(chatUserId) : null,
+      groupId: groupId ? String(groupId) : null,
+    };
+  });
+
   socket.on("typing", ({ receiverId }) => {
     const receiverSocketId = getReceiverSocketId(receiverId);
     if (receiverSocketId) {
@@ -153,6 +174,7 @@ io.on("connection", async (socket) => {
   socket.on("disconnect", async () => {
     console.log("A user disconnected:", socket.user.username);
     delete userSocketMap[userId];
+    delete userActiveChatMap[userId];
 
     const lastSeenTime = new Date();
     try {
